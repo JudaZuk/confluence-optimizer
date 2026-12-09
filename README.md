@@ -88,6 +88,59 @@ Separately from the monthly allowance, Confluence limits how much an app may req
 - [Security](SECURITY.md): permissions, scopes, reporting vulnerabilities
 - [Contributing](CONTRIBUTING.md)
 
+## App permissions in spaces
+
+> **In short:** clean-ups in spaces that existed before the app was installed usually fail with HTTP 403 until the app is given delete permission in those spaces. This is a Confluence permission setting, not a bug in the app.
+
+### Symptom
+
+Scans, reports and the review queue work everywhere, but when an approved clean-up runs, some or all items fail with:
+
+- *"No permission: the app may not change files in this space…"* (from version 0.1.8), or
+- `HTTP 403 … PermissionException` (older versions).
+
+Typically a test site works fine, while most spaces on a long-lived production site fail.
+
+### Why it happens
+
+The permissions you approve when installing the app (its *scopes*, such as `delete:attachment:confluence`) only say what the app is **allowed to ask for**. Confluence's own space permissions still decide what the app may actually do in each space, exactly as for a person. Scopes never override space permissions.
+
+Every Forge app acts as its own *app user*, and that user gets space access in one of two ways:
+
+| Space | What the app gets |
+|---|---|
+| Created **after** the app was installed | Confluence gives apps that hold write or delete scopes the space's default **Admin** role automatically. Clean-ups work. |
+| Created **before** the app was installed | The app only inherits the access of the site's default users group (usually `confluence-users`). That group can normally view and add content but **not delete attachments or versions**, so clean-ups fail with 403. |
+
+Two more cases give the same error:
+
+- **Restricted pages.** If a page has view or edit restrictions, the app user must be included in them, even if it has access to the space.
+- **Spaces moved from Server/Data Center** with the Cloud Migration Assistant often don't include the app user or the default group at all.
+
+The app cannot grant itself permissions. It deliberately does not ask for the scope that would let it change space permissions.
+
+### How to fix it
+
+1. **Find the affected spaces.** Open the finished request in the **Review queue**. The failed items list shows the space of each file.
+2. **Give the app delete permission in each affected space.** A space admin or site admin opens the space's settings and goes to the permissions/access page:
+   - *Classic space permissions:* find **Confluence Optimizer** under the apps (or individual users) section and tick *Delete* for **Attachments**. If deleting old versions still fails after that, also allow it to delete pages and blog posts.
+   - *Sites using role-based access (space roles):* add **Confluence Optimizer** and give it a role that can delete content, for example **Admin** (the same role it would have had automatically in a new space).
+3. **For restricted pages,** add the app to the page's restrictions, or leave those files alone.
+4. **Retry.** Open the finished request and click **Retry failed items…**. This creates a new request with only the failed files. It goes through the normal approval, and every file is re-checked before anything is deleted.
+
+Files that fail with *"already gone"* or *"changed since the request was made"* are not permission problems; they are skipped on purpose and don't need retrying.
+
+### Many spaces?
+
+Doing this by hand can be impractical on a large site. Two options:
+
+- **Bulk-assign with Confluence's REST API.** An admin can add the app user's permission to many spaces with a script, using the space permissions API (classic permissions) or the space role assignment API (role-based access). The app user's account ID is shown in the space's permission list, or by any API call that lists space permissions. Test on one space first: this changes permissions site-wide, and should be approved by whoever owns your Confluence permission model.
+- **Only grant where it pays off.** The **Largest spaces** chart on the Overview, and the Attachments tab sorted by size, show where the storage is. On most sites a small number of spaces hold most of it, so granting permission there first recovers the bulk.
+
+### Is it safe to give the app Admin or delete permission?
+
+The app never deletes anything on its own. Every change goes through the review queue, needs approval by a Confluence administrator, is re-checked per item just before it runs, and is written to the audit log. Space admins can only *request* clean-ups for their own space. You can remove the app's permission again at any time; scans and reports keep working without it.
+
 ## Limitations (honest list)
 
 - **Old version sizes are estimates.** The REST API does not report the size of earlier versions, so they are estimated as the same size as the current version.
@@ -98,6 +151,7 @@ Separately from the monthly allowance, Confluence limits how much an app may req
 - **Unused** cannot see links from outside Confluence (email, other tools, direct download links).
 - **Deleting attachment versions** uses the REST v1 "delete content version" endpoint (tested on Confluence Cloud: the oldest versions are removed, the file and its newest versions stay).
 - **Restricted content:** the app only sees what the app user can read. Spaces it cannot read are skipped and reported.
+- **Clean-ups in spaces created before the app was installed** need the app to be given permission in that space first (see above).
 - **CSV export** is shown as text to copy (UI Kit cannot trigger file downloads); it is limited to 5,000 rows per export.
 - Atlassian's billed storage figure may differ slightly from the indexed total.
 

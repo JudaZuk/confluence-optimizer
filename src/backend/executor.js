@@ -80,18 +80,36 @@ async function runItem(req, item, params) {
       if (item.expected_version && current !== Number(item.expected_version)) {
         throw new Skip('A new version was uploaded since the request was made; skipped for safety.');
       }
-      const toDelete = current - keep;
-      if (toDelete <= 0) throw new Skip('Nothing to prune.');
+      // Version numbers can have gaps (versions deleted earlier), and Confluence
+      // may renumber after a deletion. So: list the versions, delete the oldest
+      // existing one, list again, until only the newest `keep` remain.
+      let versions = await cf.getAttachmentVersionNumbers(id);
+      if (versions.length <= keep) throw new Skip(`Only ${versions.length} version(s); nothing to prune.`);
       let deleted = 0;
+      let misses = 0;
       try {
-        // Deleting version 1 renumbers the rest, so always delete the oldest.
-        for (; deleted < toDelete; deleted += 1) await cf.deleteContentVersion(id, 1);
+        while (versions.length > keep) {
+          try {
+            await cf.deleteContentVersion(id, versions[0]);
+            deleted += 1;
+            misses = 0;
+          } catch (err) {
+            if (err.status !== 404 || misses >= 2) throw err;
+            misses += 1; // that version is already gone: re-read and continue
+          }
+          versions = await cf.getAttachmentVersionNumbers(id);
+        }
       } finally {
         if (deleted > 0) {
-          await exec('UPDATE attachments SET version_number = ?, stored_bytes = file_size * ? WHERE id = ?', [current - deleted, current - deleted, id]);
+          await exec('UPDATE attachments SET version_number = ?, stored_bytes = file_size * ? WHERE id = ?', [versions.length, versions.length, id]);
           // If interrupted part-way (for example by a rate limit), the item is
-          // retried later: expect the new version number so it is not skipped.
-          await exec('UPDATE request_items SET expected_version = ? WHERE request_id = ? AND item_id = ?', [current - deleted, item.request_id, id]);
+          // retried later: expect the current version number so it is not skipped.
+          try {
+            const now = Number((await cf.getAttachment(id)).version?.number);
+            if (now) await exec('UPDATE request_items SET expected_version = ? WHERE request_id = ? AND item_id = ?', [now, item.request_id, id]);
+          } catch {
+            // best effort; the item is then skipped for safety on retry
+          }
         }
       }
       const size = Number(att.fileSize) || 0;
@@ -163,7 +181,10 @@ export async function execWorker(event) {
             message = err.message;
           } else {
             status = 'failed';
-            message = `${err.status ? `HTTP ${err.status}: ` : ''}${err.message}`.slice(0, 1000);
+            message =
+              err.status === 403
+                ? 'No permission: the app may not change files in this space. Grant the app access in the space (see README, "App permissions in spaces"), then use "Retry failed items".'
+                : `${err.status ? `HTTP ${err.status}: ` : ''}${err.message}`.slice(0, 1000);
             await auditSafe({
               actor: req.decided_by || 'app', event: AUDIT_EVENTS.ITEM_FAILED, requestId, objectId: item.item_id,
               objectTitle: item.title, spaceId: item.space_id, details: { error: message, action: req.action },

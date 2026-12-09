@@ -91,6 +91,21 @@ export function getAttachments(cursor) {
   return request('app', route`/wiki/api/v2/attachments?${q}`);
 }
 
+/** Version numbers of an attachment, oldest first (all pages of results). */
+export async function getAttachmentVersionNumbers(id) {
+  const numbers = [];
+  let cursor = null;
+  for (let page = 0; page < 40; page += 1) {
+    const q = new URLSearchParams({ limit: '250' });
+    if (cursor) q.set('cursor', cursor);
+    const body = await request('app', route`/wiki/api/v2/attachments/${id}/versions?${q}`);
+    for (const v of body?.results || []) if (Number.isFinite(Number(v.number))) numbers.push(Number(v.number));
+    cursor = nextCursor(body);
+    if (!cursor) break;
+  }
+  return [...new Set(numbers)].sort((a, b) => a - b);
+}
+
 export function getAttachment(id) {
   const q = new URLSearchParams({ 'include-version': 'true' });
   return request('app', route`/wiki/api/v2/attachments/${id}?${q}`);

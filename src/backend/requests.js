@@ -142,6 +142,32 @@ export async function cancelRequest({ actor, id, spaceId, isAdmin }) {
   return { id, status: 'cancelled' };
 }
 
+/**
+ * Creates a new pending request for the failed items of a finished request,
+ * for example after the app was given permission in a space.
+ */
+export async function retryFailed({ actor, id, spaceId, settings }) {
+  const req = await queryOne('SELECT * FROM requests WHERE id = ?', [id]);
+  if (!req || (spaceId && String(req.space_id) !== String(spaceId))) throw new RequestError('Request not found.');
+  if (['pending', 'approved', 'running'].includes(req.status)) throw new RequestError('Wait until this request has finished.');
+  const failed = await query(
+    `SELECT item_id FROM request_items WHERE request_id = ? AND status = 'failed' LIMIT ${MAX_ITEMS_PER_REQUEST}`,
+    [id],
+  );
+  if (!failed.length) throw new RequestError('This request has no failed items.');
+  return createRequest({
+    actor,
+    scope: req.scope,
+    spaceId: req.space_id,
+    action: req.action,
+    selection: { ids: failed.map((r) => String(r.item_id)) },
+    note: `Retry of ${failed.length} failed item(s) from "${req.title}"`,
+    params: safeJson(req.params),
+    settings,
+    source: 'retry',
+  });
+}
+
 /** Stops an approved or running request. Items not yet processed stay untouched. */
 export async function stopRequest({ actor, id }) {
   const changed = await exec(

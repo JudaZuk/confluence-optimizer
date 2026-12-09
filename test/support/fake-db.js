@@ -124,6 +124,9 @@ export function createFakeDb() {
       r.status = params[0];
       return { rows: { affectedRows: 1 } };
     }
+    if (q.startsWith("SELECT item_id FROM request_items WHERE request_id = ? AND status = 'failed'")) {
+      return { rows: [...table('request_items').values()].filter((i) => i.request_id === params[0] && i.status === 'failed') };
+    }
     if (q.startsWith("SELECT * FROM request_items WHERE request_id = ? AND status = 'pending'")) {
       return { rows: [...table('request_items').values()].filter((i) => i.request_id === params[0] && i.status === 'pending') };
     }

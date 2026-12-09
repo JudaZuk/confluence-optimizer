@@ -120,6 +120,6 @@ Forge deletes the app's stored data some days after uninstalling. Nothing in Con
 | "Setting up the app database" does not go away | Run `forge logs -e production` and look for `migrate` errors. Re-deploy to trigger the upgrade migration. |
 | Scan failed | The error is shown on the page and in the audit log. Click **Scan now** to retry; the scan restarts. |
 | Some spaces skipped | The app cannot read restricted spaces. Give the app access in the space permissions, or accept the gap. |
-| A cleanup item failed with HTTP 403 | The app lacks permission for that content (for example page restrictions). |
+| A clean-up item failed with "No permission" (HTTP 403) | The app has no delete permission in that space. Spaces created before the app was installed do not give it one automatically. Grant the app permission in the space (README, "App permissions in spaces"), then **Retry failed items** on the request. Page restrictions can also cause it. |
 | Version deletion fails | Confluence may refuse version deletion for some attachments. The item is reported as failed; nothing else is affected. |
 | A space admin sees "Space admins only" | The check uses Confluence's own space permissions. Confirm the user has *Admin* on that space. |

@@ -365,3 +365,64 @@ test('the usage guard refuses scans and resumes a paused scan when allowed', asy
   await drain('coam-scan', app.scanWorker);
   assert.equal(forge.kv.get('scan:state').status, 'done');
 });
+
+test('old versions are deleted by their real numbers, permission errors are explained, failed items can be retried', async () => {
+  currentUser = 'admin-1';
+  // att1: versions 3,5,6,7 (gaps from earlier deletions). attX: the app has no permission.
+  let versions = [3, 5, 6, 7];
+  const deletedNumbers = [];
+  const realConfluence = forge.confluence;
+  forge.confluence = async (path, options, principal) => {
+    const method = options.method || 'GET';
+    if (path.startsWith('/wiki/api/v2/attachments/att1/versions')) {
+      return { status: 200, body: { results: versions.map((n) => ({ number: n })) } };
+    }
+    if (path.startsWith('/wiki/api/v2/attachments/att1')) {
+      return { status: 200, body: { id: 'att1', status: 'current', fileSize: 1000, version: { number: versions.at(-1) } } };
+    }
+    const del = /^\/wiki\/rest\/api\/content\/att1\/version\/(\d+)$/.exec(path);
+    if (del && method === 'DELETE') {
+      const n = Number(del[1]);
+      if (!versions.includes(n)) return { status: 404, body: { message: 'Historical version number not found' } };
+      versions = versions.filter((v) => v !== n);
+      deletedNumbers.push(n);
+      return { status: 204 };
+    }
+    if (path.startsWith('/wiki/api/v2/attachments/att3')) {
+      if (path.includes('/versions')) return { status: 200, body: { results: [{ number: 1 }, { number: 2 }, { number: 3 }] } };
+      return { status: 200, body: { id: 'att3', status: 'current', fileSize: 1000, version: { number: 3 } } };
+    }
+    if (/\/content\/att3\/version\//.test(path)) return { status: 403, body: { message: 'PermissionException' } };
+    return realConfluence(path, options, principal);
+  };
+  try {
+    const atts = db.table('attachments');
+    atts.get('att1').version_number = 7;
+    atts.get('att1').status = 'current';
+    atts.get('att3').version_number = 3;
+    const created = await call(app.adminResolver, 'createRequest', {
+      action: 'prune_versions', selection: { ids: ['att1', 'att3'] }, params: { keep: 2 },
+    });
+    assert.equal(created.error, undefined, created.error);
+    // Expected versions as Confluence reports them now.
+    for (const item of db.table('request_items').values()) {
+      if (item.request_id === created.id) item.expected_version = item.item_id === 'att1' ? 7 : 3;
+    }
+    await call(app.adminResolver, 'decideRequest', { id: created.id, approve: true });
+    await drain('coam-exec', app.execWorker);
+
+    assert.deepEqual(deletedNumbers, [3, 5], 'oldest existing versions, not version 1');
+    assert.deepEqual(versions, [6, 7], 'newest two kept');
+    const items = [...db.table('request_items').values()].filter((i) => i.request_id === created.id);
+    assert.equal(items.find((i) => i.item_id === 'att1').status, 'done');
+    const denied = items.find((i) => i.item_id === 'att3');
+    assert.equal(denied.status, 'failed');
+    assert.match(denied.message, /No permission/);
+
+    const retry = await call(app.adminResolver, 'retryFailed', { id: created.id });
+    assert.equal(retry.error, undefined, retry.error);
+    assert.equal(retry.itemCount, 1, 'only the failed item');
+  } finally {
+    forge.confluence = realConfluence;
+  }
+});

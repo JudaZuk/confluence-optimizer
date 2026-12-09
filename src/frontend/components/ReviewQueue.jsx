@@ -29,6 +29,7 @@ function RequestDetail({ id, mode, accountId, onClose, onChanged }) {
   const [error, setError] = useState(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState(null);
 
   const load = async () => {
     try {
@@ -63,6 +64,20 @@ function RequestDetail({ id, mode, accountId, onClose, onChanged }) {
     }
   };
 
+  const retry = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await call('retryFailed', { id });
+      setNotice(`New request created: ${res.title}. It needs approval like any other request.`);
+      onChanged();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const processed = req ? req.done + req.failed + req.skipped : 0;
   const irreversible = req && IRREVERSIBLE_ACTIONS.has(req.action);
 
@@ -81,6 +96,11 @@ function RequestDetail({ id, mode, accountId, onClose, onChanged }) {
           ) : (
             <Stack space="space.150">
               <ErrorMessage error={error} />
+              {notice ? (
+                <SectionMessage appearance="success">
+                  <Text>{notice}</Text>
+                </SectionMessage>
+              ) : null}
               <Inline space="space.100" alignBlock="center" shouldWrap>
                 <StatusLozenge status={req.status} />
                 <Text>Requested {formatDate(req.createdAt)} by</Text>
@@ -143,6 +163,9 @@ function RequestDetail({ id, mode, accountId, onClose, onChanged }) {
             <Button appearance={irreversible ? 'danger' : 'primary'} isDisabled={busy} onClick={() => act('decideRequest', { approve: true, note })}>
               Approve and run
             </Button>
+          ) : null}
+          {req && req.failed > 0 && ['done', 'partial', 'failed', 'cancelled'].includes(req.status) ? (
+            <Button isDisabled={busy} onClick={retry}>{`Retry ${req.failed} failed item${req.failed === 1 ? '' : 's'}…`}</Button>
           ) : null}
           {req && ['approved', 'running'].includes(req.status) && mode === 'admin' ? (
             <Button appearance="warning" isDisabled={busy} onClick={() => act('stopRequest', {})}>Stop</Button>

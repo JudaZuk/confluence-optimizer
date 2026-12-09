@@ -8,7 +8,7 @@ import { getSettings, getState, setState, deleteState } from '../settings.js';
 import { getScanState, BudgetError } from '../scan.js';
 import { budgetStatus } from '../usage.js';
 import { computeTrashReport, exemptSpaceIds, requestSummary } from '../summary.js';
-import { createRequest, listRequests, getRequest, cancelRequest, RequestError } from '../requests.js';
+import { createRequest, listRequests, getRequest, cancelRequest, retryFailed, RequestError } from '../requests.js';
 import { audit, AUDIT_EVENTS } from '../audit.js';
 import { ForbiddenError } from '../auth.js';
 import { SCHEMA_VERSION, schemaLooksComplete } from '../db/schema.js';
@@ -259,6 +259,15 @@ export function commonHandlers(getScope) {
     getRequest: async ({ payload, context }) => {
       const scope = await getScope(context);
       return getRequest({ id: payload?.id, spaceId: scope.spaceId });
+    },
+
+    retryFailed: async ({ payload, context }) => {
+      const scope = await getScope(context);
+      const settings = await getSettings();
+      if (!scope.isAdmin && !settings.allowSpaceAdminRequests) {
+        throw new RequestError('Cleanup requests from space admins are turned off by your Confluence administrator.');
+      }
+      return retryFailed({ actor: context.accountId, id: payload?.id, spaceId: scope.spaceId, settings });
     },
 
     cancelRequest: async ({ payload, context }) => {

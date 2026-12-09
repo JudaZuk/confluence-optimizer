@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.9 – 2026-12-09
+
+- Documentation: README section "App permissions in spaces" rewritten in full: the symptom, why HTTP 403 happens in spaces created before the app was installed (and on restricted or migrated content), how to grant the app permission (classic permissions and role-based access), how to retry, options for many spaces, and why granting it is safe
+- No code changes since 0.1.8 (which fixed the 404 on "Delete old versions", explained 403 errors and added "Retry failed items")
+
+## 0.1.8 – 2026-12-09
+
+- Fixed: "Delete old versions" failed with HTTP 404 when an attachment's version numbers had gaps (earlier versions already deleted). The app now lists the existing versions and deletes the oldest ones that actually exist, re-reading after each deletion
+- Permission errors (HTTP 403) now explain the cause: the app has no delete permission in that space, which is normal for spaces created before the app was installed. README and INSTALL explain how to grant it
+- New "Retry failed items" button on finished requests: creates a new request (needing approval) for only the failed items
+
 ## 0.1.7 – 2026-11-27
 
 - Usage guard (Settings → Monthly usage limit): the app counts its own Forge SQL requests per calendar month (UTC). From a chosen share of the free allowance (default 90% of 100,000) it refuses new scans, pauses a running scan until the next month, and stops recalculating figures. Warns from 80% of the stop point. The count can be corrected from the developer console figure. Approved clean-ups still run
