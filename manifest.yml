@@ -100,3 +100,4 @@ permissions:
     # Permission checks for the signed-in user (REST v1)
     - read:confluence-user # /wiki/rest/api/user/current?expand=operations
     - read:confluence-space.summary # /wiki/rest/api/space/{key}?expand=operations
+    - read:comment:confluence       # read comments to find files shown or linked there
