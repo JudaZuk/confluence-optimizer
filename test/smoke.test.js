@@ -480,8 +480,8 @@ test('after an update that added a permission, administrators are not locked out
     assert.equal(status.error, undefined, status.error);
 
     currentUser = 'user-consent';
-    const denied = await call(app.adminResolver, 'getStatus');
-    assert.equal(denied.forbidden, true, 'a non-admin is still refused');
+    await assert.rejects(call(app.adminResolver, 'getStatus'), /Authentication Required/,
+      'a non-admin is not let in: Forge asks them to allow access first');
 
     // If the app cannot check either, the consent error reaches Forge (which
     // then shows "Allow access") instead of a silent "not an administrator".
@@ -492,6 +492,34 @@ test('after an update that added a permission, administrators are not locked out
     };
     currentUser = 'admin-consent-2';
     await assert.rejects(call(app.adminResolver, 'getStatus'), /Authentication Required/);
+
+    // From the app's page in Confluence administration (which Confluence only
+    // shows to administrators), an administrator gets in even then.
+    currentUser = 'admin-consent-3';
+    const fromPage = await call(app.adminResolver, 'getStatus', {}, { moduleKey: 'coam-admin', extension: { type: 'confluence:globalSettings' } });
+    assert.equal(fromPage.forbidden, undefined, 'admin page relies on Confluence\'s own check');
+    assert.equal(fromPage.error, undefined, fromPage.error);
+  } finally {
+    forge.confluence = realConfluence;
+    currentUser = 'admin-1';
+  }
+});
+
+test('on the admin page, a "no" from the check made as the user does not lock an administrator out', async () => {
+  const realConfluence = forge.confluence;
+  // Confluence answers the user's check, but without the administer operation.
+  forge.confluence = async (path, options, principal) => {
+    if (principal === 'user' && path.startsWith('/wiki/rest/api/user/current')) return { status: 200, body: { operations: [] } };
+    if (path.startsWith('/wiki/rest/api/user?')) return { status: 200, body: { operations: [] } };
+    return realConfluence(path, options, principal);
+  };
+  try {
+    currentUser = 'admin-odd-answer';
+    const page = await call(app.adminResolver, 'getStatus', {}, { moduleKey: 'coam-admin', extension: { type: 'confluence:globalSettings' } });
+    assert.equal(page.forbidden, undefined);
+    currentUser = 'admin-odd-answer-2';
+    const elsewhere = await call(app.adminResolver, 'getStatus');
+    assert.equal(elsewhere.forbidden, true, 'outside the admin page the answer stands');
   } finally {
     forge.confluence = realConfluence;
     currentUser = 'admin-1';

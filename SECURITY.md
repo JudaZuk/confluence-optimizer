@@ -19,6 +19,8 @@ Please do **not** open a public issue. Use GitHub's *Report a vulnerability* (pr
 | `read:confluence-user` | Check whether the signed-in user is a Confluence administrator |
 | `read:confluence-space.summary` | Check whether the signed-in user administers a space |
 
+Administrator checks: the app asks Confluence whether the signed-in user is a Confluence administrator, first as the user and, if that gives no answer, as the app. On the app's page in Confluence administration it finally relies on Confluence's own access check for that page (Forge sets the calling module in each request; the browser cannot change it). Space views always require a confirmed space or site administrator.
+
 The app has no egress permissions: it cannot send data anywhere outside Atlassian.
 
 ## Design

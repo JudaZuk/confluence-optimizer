@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.12 – 2026-12-09
+
+- Fixed: Confluence administrators still saw "Administrators only" with 0.1.11. If neither the check made as the user nor the check made as the app confirms an administrator, the app's page in Confluence administration now relies on Confluence's own check for that page (it only shows it to administrators). Every step of the check is logged
+- A "not an administrator" answer is no longer cached when it came from a failed check
+- No new permissions
+
 ## 0.1.11 – 2026-12-09
 
 - Fixed: after the 0.1.10 update (new permission), Confluence administrators saw "Administrators only". Confluence refuses checks made as a user until that user allows an app's new permissions, and the app treated the refusal as "not an administrator". The administrator check now falls back to asking Confluence as the app (`GET /wiki/rest/api/user?accountId=…&expand=operations`, existing permission `read:confluence-user`). If that fails too, the refusal is passed to Forge so it can show its "Allow access" prompt

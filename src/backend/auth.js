@@ -48,29 +48,62 @@ function rethrowConsent(err) {
 const hasOp = (ops, operation, targetType) =>
   Array.isArray(ops) && ops.some((o) => o?.operation === operation && o?.targetType === targetType);
 
-/** True when the signed-in user is a Confluence administrator. */
-export async function isSiteAdmin(accountId) {
+/**
+ * True when the request comes from the app's page in Confluence administration
+ * (module coam-admin, type confluence:globalSettings). Forge sets the module in
+ * the call's context; the browser cannot change it. Confluence itself only
+ * shows its administration pages to Confluence administrators.
+ */
+export function fromAdminPage(context) {
+  return context?.moduleKey === 'coam-admin' || context?.extension?.type === 'confluence:globalSettings';
+}
+
+/**
+ * True when the signed-in user is a Confluence administrator.
+ *
+ * 1. Ask Confluence as the user. "Administrator" is final; outside the admin
+ *    page, "not an administrator" is final too.
+ * 2. Otherwise (the call failed, typically right after an update that added a
+ *    permission the user has not allowed yet), ask as the app.
+ * 3. If neither confirms it and the call comes from the app's page in
+ *    Confluence administration, rely on Confluence's own check: it only shows
+ *    that page to Confluence administrators.
+ * 4. Otherwise pass a consent error on to Forge (it shows "Allow access").
+ */
+export async function isSiteAdmin(accountId, { adminPage = false } = {}) {
   if (!accountId) return false;
-  return cached(`site:${accountId}`, async () => {
-    try {
-      const user = await getCurrentUserOperations();
-      return hasOp(user?.operations, 'administer', 'application');
-    } catch (err) {
-      // Asking as the user failed (typically right after an update that added a
-      // permission the user has not allowed yet). Ask as the app instead, so
-      // administrators are not locked out.
-      console.warn(`site admin check as the user failed (${err.status || err.code || err.name}: ${err.message}); checking as the app`);
-      try {
-        const user = await getUserOperationsAsApp(accountId);
-        if (Array.isArray(user?.operations)) return hasOp(user.operations, 'administer', 'application');
-        console.warn('site admin check as the app returned no operations');
-      } catch (appErr) {
-        console.warn(`site admin check as the app failed: ${appErr.status || ''} ${appErr.message}`);
-      }
-      rethrowConsent(err);
-      return false;
-    }
-  });
+  const hit = cache.get(`site:${accountId}`);
+  if (hit && hit.expires > Date.now()) return hit.value;
+  const remember = (value) => {
+    cache.set(`site:${accountId}`, { value, expires: Date.now() + TTL_MS });
+    return value;
+  };
+
+  let userErr = null;
+  try {
+    const user = await getCurrentUserOperations();
+    if (hasOp(user?.operations, 'administer', 'application')) return remember(true);
+    if (Array.isArray(user?.operations) && !adminPage) return remember(false);
+    console.warn(`site admin check as the user: ${Array.isArray(user?.operations) ? `no administer operation (${user.operations.length} operations)` : 'no operations returned'}`);
+  } catch (err) {
+    userErr = err;
+    console.warn(`site admin check as the user failed (${err.status || err.code || err.name}: ${err.message})`);
+  }
+
+  try {
+    const user = await getUserOperationsAsApp(accountId);
+    if (hasOp(user?.operations, 'administer', 'application')) return remember(true);
+    console.warn(`site admin check as the app: ${Array.isArray(user?.operations) ? `no administer operation (${user.operations.length} operations)` : 'no operations returned'}`);
+  } catch (appErr) {
+    console.warn(`site admin check as the app failed: ${appErr.status || ''} ${appErr.message}`);
+  }
+
+  if (adminPage) {
+    console.warn('site admin check: no answer from Confluence; allowing because the call comes from the app page in Confluence administration');
+    return true; // not cached: the next call asks Confluence again
+  }
+  if (userErr) rethrowConsent(userErr);
+  return false;
 }
 
 /**
@@ -119,7 +152,7 @@ async function spaceIdForKey(spaceKey) {
 }
 
 export async function requireSiteAdmin(context) {
-  if (!(await isSiteAdmin(context?.accountId))) {
+  if (!(await isSiteAdmin(context?.accountId, { adminPage: fromAdminPage(context) }))) {
     throw new ForbiddenError('Only Confluence administrators can use this page.');
   }
 }
