@@ -94,6 +94,40 @@ export function createFakeDb() {
       for (const r of table('attachments').values()) if (params.includes(r.id)) r.is_referenced = 1;
       return { rows: { affectedRows: 1 } };
     }
+    // Finalize: references, 200 at a time, and the files they mark as used.
+    if (q.startsWith('SELECT id FROM attachment_refs WHERE scan_id = ? AND id > ?')) {
+      const rows = [...table('attachment_refs').values()]
+        .filter((r) => r.scan_id === params[0] && String(r.id) > String(params[1]))
+        .sort((a, b) => String(a.id).localeCompare(String(b.id)));
+      return { rows: rows.slice(0, 200).map((r) => ({ id: r.id })) };
+    }
+    if (q.startsWith('UPDATE attachment_refs r JOIN spaces s ON s.space_key = r.target_space_key')) {
+      for (const r of table('attachment_refs').values()) {
+        if (!params.includes(r.id) || !['page', 'blogpost'].includes(r.target_kind)) continue;
+        const space = [...table('spaces').values()].find((x) => x.space_key === r.target_space_key);
+        const c = space && [...table('contents').values()].find((x) => x.space_id === space.id && x.title === r.target_title && x.kind === r.target_kind);
+        if (c) r.resolved_target_id = c.id;
+      }
+      return { rows: { affectedRows: 1 } };
+    }
+    if (q.startsWith('UPDATE attachment_refs SET resolved_target_id = target_content_id')) {
+      for (const r of table('attachment_refs').values()) if (params.includes(r.id) && r.target_kind === 'id') r.resolved_target_id = r.target_content_id;
+      return { rows: { affectedRows: 1 } };
+    }
+    if (q.startsWith('UPDATE attachments a JOIN attachment_refs r ON r.resolved_target_id = a.container_id')) {
+      const refs = [...table('attachment_refs').values()].filter((r) => params.includes(r.id) && r.resolved_target_id);
+      for (const a of table('attachments').values()) {
+        if (refs.some((r) => r.resolved_target_id === a.container_id && (r.filename === a.title || r.filename === '*'))) a.is_referenced = 1;
+      }
+      return { rows: { affectedRows: 1 } };
+    }
+    if (q.startsWith('SELECT is_referenced FROM attachments WHERE id = ?')) {
+      const r = table('attachments').get(params[0]);
+      return { rows: r ? [{ is_referenced: r.is_referenced }] : [] };
+    }
+    if (q.startsWith('SELECT id, space_id FROM contents WHERE id IN')) {
+      return { rows: [...table('contents').values()].filter((r) => params.includes(r.id)).map((r) => ({ id: r.id, space_id: r.space_id })) };
+    }
     if (q.startsWith('SELECT a.id, a.title, a.space_id, a.version_number')) {
       // Review queue item resolution (selection by ids).
       return {

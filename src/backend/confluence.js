@@ -121,6 +121,18 @@ export function getSpaceContent(kind, spaceId, { cursor, statuses, body, limit }
     : request('app', route`/wiki/api/v2/spaces/${spaceId}/pages?${q}`);
 }
 
+/**
+ * All footer or inline comments of the site, with their storage-format body.
+ * 100 per call (the API maximum for comment bodies).
+ */
+export function getComments(kind, cursor) {
+  const q = new URLSearchParams({ limit: '100', 'body-format': 'storage' });
+  if (cursor) q.set('cursor', cursor);
+  return kind === 'inline'
+    ? request('app', route`/wiki/api/v2/inline-comments?${q}`)
+    : request('app', route`/wiki/api/v2/footer-comments?${q}`);
+}
+
 // ------------------------------------------------------------------ v2/v1 writes (approved jobs only)
 
 /** Moves an attachment to the space trash (reversible from the trash). */

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.10 – 2026-12-09
+
+- Fixed: files added in comments were listed as unused. Files added in a comment are stored on the page, but only the comment refers to them. Scans now read all footer and inline comments (new phase "Reading comments") and mark the files they show or link to as used
+- New permission `read:comment:confluence` (add it to your local manifest.yml and upgrade the installation; see README "Upgrading to 0.1.10")
+- If comments cannot be read, the scan still finishes and shows "Comments could not be read"
+- Safety: clean-up requests made from the "unused" finding now skip any file that the latest scan found in use
+
 ## 0.1.9 – 2026-12-09
 
 - Documentation: README section "App permissions in spaces" rewritten in full: the symptom, why HTTP 403 happens in spaces created before the app was installed (and on restricted or migrated content), how to grant the app permission (classic permissions and role-based access), how to retry, options for many spaces, and why granting it is safe

@@ -7,6 +7,7 @@ const PHASE_LABELS = {
   spaces: 'Listing spaces',
   attachments: 'Listing attachments',
   content: 'Reading pages and checking references',
+  comments: 'Reading comments for files used there',
   finalize: 'Resolving links between pages',
   dups: 'Looking for duplicate files',
   cleanup: 'Removing deleted items from the index',
@@ -18,6 +19,7 @@ export function ScanStatus({ scan, usage, isAdmin, onStart, onCancel }) {
   const c = scan?.counters || {};
   const running = scan?.status === 'running';
   const paused = scan?.status === 'paused';
+  const commentSkips = (scan?.skipped || []).filter((s) => String(s.space).startsWith('('));
   return (
     <Card>
       <Stack space="space.100">
@@ -78,14 +80,27 @@ export function ScanStatus({ scan, usage, isAdmin, onStart, onCancel }) {
         ) : null}
         {running ? (
           <Text>
-            {`${PHASE_LABELS[scan.phase] || scan.phase}… ${formatNumber(c.spaces)} spaces, ${formatNumber(c.attachments)} attachments, ${formatNumber(c.pages)} pages, ${formatNumber(c.blogposts)} blog posts so far. You can leave this page.`}
+            {`${PHASE_LABELS[scan.phase] || scan.phase}… ${formatNumber(c.spaces)} spaces, ${formatNumber(c.attachments)} attachments, ${formatNumber(c.pages)} pages, ${formatNumber(c.blogposts)} blog posts${c.comments ? `, ${formatNumber(c.comments)} comments` : ''} so far. You can leave this page.`}
           </Text>
         ) : null}
         {scan?.status === 'done' && c.skippedSpaces ? (
           <SectionMessage appearance="warning">
             <Stack space="space.050">
               <Text>{`${countOf(c.skippedSpaces, 'space')} could not be scanned and ${c.skippedSpaces === 1 ? 'was' : 'were'} skipped. Results for ${c.skippedSpaces === 1 ? 'it' : 'them'} may be incomplete.`}</Text>
-              {(scan.skipped || []).slice(0, 10).map((s) => (
+              {(scan.skipped || []).filter((s) => !String(s.space).startsWith('(')).slice(0, 10).map((s) => (
+                <Text key={s.space}>{`${s.space}: ${s.error}`}</Text>
+              ))}
+            </Stack>
+          </SectionMessage>
+        ) : null}
+        {scan?.status === 'done' && commentSkips.length ? (
+          <SectionMessage appearance="warning" title="Comments could not be read">
+            <Stack space="space.050">
+              <Text>
+                Files that are only shown or linked in comments may be listed as unused. Check that the app has the comment permission
+                (see the README, "Upgrading to 0.1.10"), then run a new scan.
+              </Text>
+              {commentSkips.map((s) => (
                 <Text key={s.space}>{`${s.space}: ${s.error}`}</Text>
               ))}
             </Stack>

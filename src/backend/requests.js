@@ -86,6 +86,17 @@ async function resolveItems({ action, selection, spaceId, settings, keep }) {
  * @param {object} input.selection    { ids: [...] } or { filters: {...} }
  * @param {object} [input.params]     { keep } for prune_versions
  */
+/**
+ * Parameters kept with a request. `unused` marks clean-ups chosen because the
+ * files looked unused, so the executor can skip any file a later scan found
+ * in use (for example shown in a comment).
+ */
+function requestParams(action, keep, selection, params) {
+  if (action === 'prune_versions') return { keep };
+  if (action === 'trash_attachment' && (selection?.filters?.finding === 'unused' || params?.unused)) return { unused: true };
+  return {};
+}
+
 export async function createRequest({ actor, scope, spaceId, action, selection, note, params = {}, settings, source = 'manual' }) {
   if (!ACTIONS.includes(action)) throw new RequestError('Unknown action.');
   const keep = Math.max(1, parseInt(params.keep ?? settings.keepVersions, 10) || settings.keepVersions);
@@ -99,7 +110,7 @@ export async function createRequest({ actor, scope, spaceId, action, selection, 
     `INSERT INTO requests (id, created_at, requested_by, scope, space_id, action, params, title, note, source, status, item_count, total_bytes)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
     [id, nowSql(), actor, scope, scope === 'space' ? String(spaceId) : null, action,
-      JSON.stringify(action === 'prune_versions' ? { keep } : {}), title, note ? String(note).slice(0, 4000) : null,
+      JSON.stringify(requestParams(action, keep, selection, params)), title, note ? String(note).slice(0, 4000) : null,
       source, items.length, totalBytes],
   );
   await upsertMany(

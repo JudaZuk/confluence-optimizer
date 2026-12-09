@@ -31,7 +31,16 @@ const site = {
     att('att3', 'shared.pdf', '2'),
     att('att4', 'old.pdf', '1', { status: 'trashed' }),
   ],
-  attachmentsPage2: [att('att5', 'lost.docx', '999'), att('att6', 'used.png', '2', { mediaType: 'image/png' })],
+  attachmentsPage2: [
+    att('att5', 'lost.docx', '999'), att('att6', 'used.png', '2', { mediaType: 'image/png' }),
+    att('att7', 'from-comment.pdf', '2', { fileSize: 777 }),
+  ],
+  footerComments: [
+    // A reply: only the link says which page it belongs to.
+    { id: 'c1', status: 'current', _links: { webui: '/spaces/ENG/pages/2/Two?focusedCommentId=c1' },
+      body: { storage: { value: '<p>see <ac:link><ri:attachment ri:filename="from-comment.pdf" /></ac:link></p>' } } },
+    { id: 'c2', status: 'current', pageId: '1', body: { storage: { value: '<p>no files here</p>' } } },
+  ],
   pages: [
     {
       id: '1', title: 'One', spaceId: '100', status: 'current', createdAt: '2020-01-01T00:00:00Z',
@@ -68,6 +77,8 @@ forge.confluence = async (path, options) => {
     const archived = url.searchParams.get('status') === 'archived';
     return { status: 200, body: { results: archived ? [] : [...site.spaces, ...(site.extraSpaces || [])], _links: { base: BASE } } };
   }
+  if (p === '/wiki/api/v2/footer-comments') return { status: 200, body: { results: site.footerComments, _links: { base: BASE } } };
+  if (p === '/wiki/api/v2/inline-comments') return { status: 404, body: { errors: [{ title: 'Not Found' }] } };
   if (p === '/wiki/api/v2/attachments') {
     assert.equal(url.searchParams.get('status'), 'current,archived,trashed');
     if (url.searchParams.get('cursor') === 'abc') return { status: 200, body: { results: site.attachmentsPage2, _links: { base: BASE } } };
@@ -87,6 +98,8 @@ forge.confluence = async (path, options) => {
     return { status: 200, body: { ...site.attachmentsPage1[1] } };
   }
   if (p === '/wiki/api/v2/attachments/att2' && method === 'DELETE') return { status: 204 };
+  if (p === '/wiki/api/v2/attachments/att7' && method === 'GET') return { status: 200, body: { ...site.attachmentsPage2[2] } };
+  if (p === '/wiki/api/v2/attachments/att7' && method === 'DELETE') return { status: 204 };
   return { status: 404, body: { message: `unexpected ${method} ${p}` } };
 };
 
@@ -123,12 +136,16 @@ test('a full scan indexes the site and analyses references', async () => {
 
   const state = forge.kv.get('scan:state');
   assert.equal(state.status, 'done', JSON.stringify(state));
-  assert.equal(state.counters.attachments, 6);
+  assert.equal(state.counters.attachments, 7);
+  assert.equal(state.counters.comments, 2, 'footer comments read');
   assert.equal(state.counters.pages, 2);
 
   const atts = db.table('attachments');
   assert.equal(atts.get('att1').is_referenced, 1, 'image shown on its page is used');
   assert.equal(atts.get('att2').is_referenced, 0, 'zip not referenced anywhere is unused');
+  assert.equal(atts.get('att7').is_referenced, 1, 'file shown only in a comment (reply) is used');
+  assert.equal(atts.get('att3').is_referenced, 1, 'file linked from another page is used');
+  assert.ok((state.skipped || []).some((x) => x.space === '(inline comments)'), 'unreadable inline comments are noted, scan still finishes');
   assert.equal(atts.get('att1').type_category, 'image');
   assert.ok(atts.get('att4').trashed_seen_at, 'trashed attachment gets a first-seen time');
   assert.equal(atts.get('att1').space_id, '100', 'space copied from the page');
@@ -140,7 +157,7 @@ test('a full scan indexes the site and analyses references', async () => {
   assert.ok(!/attachments a\s+LEFT JOIN contents/i.test(sqlText), 'no attachment-wide join with pages');
   assert.ok(!/GROUP BY d?\.?dup_key/i.test(sqlText), 'no GROUP BY over all duplicate keys');
 
-  const refs = [...db.table('attachment_refs').values()];
+  const refs = [...db.table('attachment_refs').values()].filter((r) => r.source_id !== 'c1');
   assert.equal(refs.length, 1);
   assert.equal(refs[0].target_title, 'Two');
   assert.equal(refs[0].target_space_key, 'ENG', 'missing space key defaults to the source space');
@@ -173,6 +190,21 @@ test('a request is created, approved and executed with an audit trail', async ()
   for (const e of ['request.created', 'request.approved', 'attachment.trashed', 'request.finished']) {
     assert.ok(events.includes(e), `audit has ${e}`);
   }
+});
+
+test('an "unused" clean-up skips files the latest scan found in use', async () => {
+  const created = await call(app.adminResolver, 'createRequest', {
+    action: 'trash_attachment', selection: { ids: ['att7'] }, params: { unused: true },
+  });
+  assert.equal(created.error, undefined, created.error);
+  assert.deepEqual(JSON.parse(db.table('requests').get(created.id).params), { unused: true });
+  await call(app.adminResolver, 'decideRequest', { id: created.id, approve: true });
+  const before = forge.confluenceLog.length;
+  await drain('coam-exec', app.execWorker);
+  const item = db.table('request_items').get(`${created.id}|att7`);
+  assert.equal(item.status, 'skipped');
+  assert.match(item.message, /In use/);
+  assert.ok(!forge.confluenceLog.slice(before).some((c) => c.method === 'DELETE'), 'nothing deleted');
 });
 
 test('dashboard figures are served from cache and recalculated in the background', async () => {

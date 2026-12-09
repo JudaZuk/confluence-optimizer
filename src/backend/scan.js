@@ -93,7 +93,7 @@ export async function startScan(actor) {
     spaceCursor: '',
     pass: 0,
     complete: { attachments: false, content: false },
-    counters: { spaces: 0, attachments: 0, pages: 0, blogposts: 0, trashed: 0, refs: 0, skippedSpaces: 0 },
+    counters: { spaces: 0, attachments: 0, pages: 0, blogposts: 0, trashed: 0, refs: 0, comments: 0, commentRefs: 0, skippedSpaces: 0 },
     failures: 0,
   };
   await setState(STATE_KEY, state);
@@ -170,7 +170,15 @@ export async function scanWorker(event) {
       if (state.failures >= 5) {
         // A space whose content keeps failing is skipped, so one bad space
         // cannot stop the scan of the whole site. Other phases still fail.
-        if (state.phase === 'content' && state.currentSpace) {
+        if (state.phase === 'comments') {
+          // Comments only add "in use" marks; without them the scan is still
+          // valid (files referenced only in comments then look unused).
+          const kind = COMMENT_KINDS[state.commentPass || 0] || 'comments';
+          console.error('skipping comments after repeated errors', kind, err.message);
+          state.skipped = [...(state.skipped || []), { space: `(${kind} comments)`, error: err.message.slice(0, 500) }].slice(-50);
+          Object.assign(state, nextCommentPass(state));
+          state.failures = 0;
+        } else if (state.phase === 'content' && state.currentSpace) {
           console.error('skipping space after repeated errors', state.currentSpace.space_key, err.message);
           state.skipped = [...(state.skipped || []), { space: state.currentSpace.space_key, error: err.message.slice(0, 500) }].slice(-50);
           state.counters.skippedSpaces += 1;
@@ -232,6 +240,8 @@ async function step(state, settings) {
       return stepAttachments(state);
     case 'content':
       return stepContent(state, settings);
+    case 'comments':
+      return stepComments(state, settings);
     case 'finalize':
       return stepFinalize(state);
     case 'dups':
@@ -349,7 +359,7 @@ async function stepContent(state, settings) {
   // Remember the space before any work, so repeated errors can skip exactly this one.
   if (space) state.currentSpace = space;
   if (!space) {
-    return { ...state, phase: 'finalize', currentSpace: null, spaceCursor: '', complete: { ...state.complete, content: true } };
+    return { ...state, phase: 'comments', commentPass: 0, cursor: null, currentSpace: null, spaceCursor: '', complete: { ...state.complete, content: true } };
   }
   const pass = CONTENT_PASSES[state.pass];
   const withBody = pass.body && settings.scanBodies;
@@ -497,6 +507,103 @@ async function syncAttachmentsOfPages(items, space, pass, analysed) {
     rows,
     ['space_id', 'container_status', 'container_modified_at', 'is_referenced'],
   );
+}
+
+// ------------------------------------------------------------------ comments
+
+// Comment types read site-wide, in order.
+const COMMENT_KINDS = ['footer', 'inline'];
+
+function nextCommentPass(state) {
+  const commentPass = (state.commentPass || 0) + 1;
+  if (commentPass < COMMENT_KINDS.length) return { ...state, commentPass, cursor: null };
+  return { ...state, phase: 'finalize', commentPass: 0, cursor: null, refCursor: '' };
+}
+
+/** Page or blog post a comment belongs to (replies may only carry it in the link). */
+export function commentContainerId(c) {
+  if (c?.pageId) return String(c.pageId);
+  if (c?.blogPostId) return String(c.blogPostId);
+  const link = String(c?._links?.webui || '');
+  const m = /\/pages\/(\d+)/.exec(link) || /\/blog\/(?:\d{4}\/\d{2}\/\d{2}\/)?(\d+)/.exec(link) || /[?&]pageId=(\d+)/.exec(link);
+  return m ? m[1] : null;
+}
+
+/**
+ * Reads all footer and inline comments of the site and records the files they
+ * show or link to. Files added to a comment are stored on the comment's page,
+ * but referenced only in the comment's body, so without this they look unused.
+ * References are stored like cross-page references and marked in finalize.
+ */
+async function stepComments(state, settings) {
+  if (!settings.scanBodies) return { ...state, phase: 'finalize', commentPass: 0, cursor: null, refCursor: '' };
+  const kind = COMMENT_KINDS[state.commentPass || 0];
+  if (!kind) return nextCommentPass({ ...state, commentPass: COMMENT_KINDS.length });
+  let body;
+  try {
+    body = await cf.getComments(kind, state.cursor);
+  } catch (err) {
+    if ([400, 401, 403, 404].includes(err.status)) {
+      // Not available on this site or not permitted (for example the app was
+      // not yet upgraded to the comment permission). Note it and go on.
+      console.warn(`${kind} comments not readable (HTTP ${err.status}); files used only in comments may look unused`);
+      const skipped = [...(state.skipped || []), { space: `(${kind} comments)`, error: `HTTP ${err.status}: ${String(err.message).slice(0, 300)}` }].slice(-50);
+      return nextCommentPass({ ...state, skipped });
+    }
+    throw err;
+  }
+  await processComments(state, body?.results || []);
+  const cursor = cf.nextCursor(body);
+  if (cursor) return { ...state, cursor };
+  return nextCommentPass(state);
+}
+
+async function processComments(state, comments) {
+  if (!comments.length) return;
+  const found = [];
+  for (const c of comments) {
+    if (c.status && c.status !== 'current') continue;
+    const value = c.body?.storage?.value || '';
+    if (!value.includes('ri:attachment') && !value.includes('ac:structured-macro')) continue;
+    const containerId = commentContainerId(c);
+    if (!containerId) continue;
+    found.push({ id: String(c.id), containerId, refs: extractReferences(value) });
+  }
+  state.counters.comments = (state.counters.comments || 0) + comments.length;
+  if (!found.length) return;
+
+  // Space of each comment's page, for links to other pages "in this space".
+  const containerIds = [...new Set(found.map((f) => f.containerId))];
+  const rows = await query(`SELECT id, space_id FROM contents WHERE id IN (${placeholders(containerIds.length)})`, containerIds);
+  const spaceOf = new Map(rows.map((r) => [String(r.id), r.space_id ? String(r.space_id) : null]));
+  await nextSpace(state, ''); // loads the space list for this scan
+  const keyOf = new Map(spaceCache.rows.map((r) => [r.id, r.space_key]));
+
+  const refRows = [];
+  const add = (sourceId, spaceId, filename, r) => {
+    const targetSpaceKey = r.kind === 'id' ? null : r.spaceKey || keyOf.get(spaceId) || null;
+    const key = `${sourceId}|${filename}|${r.kind}|${r.title || ''}|${targetSpaceKey || ''}|${r.contentId || ''}`;
+    refRows.push([
+      sha1(key), sourceId, spaceId, String(filename).slice(0, 512), r.kind,
+      r.title ? String(r.title).slice(0, 512) : null, targetSpaceKey, r.contentId || null, state.scanId,
+    ]);
+  };
+  for (const { id, containerId, refs } of found) {
+    const spaceId = spaceOf.get(containerId) || null;
+    const onPage = { kind: 'id', contentId: containerId };
+    for (const filename of refs.ownFilenames) add(id, spaceId, filename, onPage); // file of the comment's page
+    if (refs.listsAllAttachments) add(id, spaceId, '*', onPage);
+    for (const r of refs.crossRefs) add(id, spaceId, r.filename, r);
+  }
+  if (!refRows.length) return;
+  await upsertMany(
+    'attachment_refs',
+    ['id', 'source_id', 'source_space_id', 'filename', 'target_kind', 'target_title', 'target_space_key', 'target_content_id', 'scan_id'],
+    refRows,
+    ['scan_id'],
+  );
+  state.counters.refs += refRows.length;
+  state.counters.commentRefs = (state.counters.commentRefs || 0) + refRows.length;
 }
 
 /**

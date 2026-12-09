@@ -53,6 +53,11 @@ async function runItem(req, item, params) {
       if (item.expected_version && Number(att.version?.number) !== Number(item.expected_version)) {
         throw new Skip('Changed since the request was made; skipped for safety.');
       }
+      if (params.unused) {
+        // Chosen as "unused": skip it if the latest scan found it in use.
+        const row = await queryOne('SELECT is_referenced FROM attachments WHERE id = ?', [id]);
+        if (row && Number(row.is_referenced) === 1) throw new Skip('In use according to the latest scan (for example shown in a comment); skipped.');
+      }
       await cf.trashAttachment(id);
       await exec("UPDATE attachments SET status = 'trashed', trashed_seen_at = COALESCE(trashed_seen_at, ?) WHERE id = ?", [nowSql(), id]);
       return { freed: 0, event: AUDIT_EVENTS.ITEM_TRASHED, message: 'Moved to trash' };

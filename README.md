@@ -15,7 +15,7 @@ Confluence Cloud Standard has a 250 GB storage limit, and Atlassian offers no bu
 |---|---|
 | **Overview** | Health score (0–100, A–F) with a transparent breakdown, storage used against your limit, months until the limit at the current growth rate, reclaimable storage, charts by file type, space and month, score history. |
 | **Attachment dashboard** | Every attachment on the site in one table. Filter by space, type, age, size, name and finding; sort by size, age or versions; links to each file; CSV export. |
-| **Findings** | Unused files (not referenced on any page), probable duplicates (same name and size), files with many old versions, files on stale pages, large files, trash (including files on deleted pages). |
+| **Findings** | Unused files (not referenced on any page or in any comment), probable duplicates (same name and size), files with many old versions, files on stale pages, large files, trash (including files on deleted pages). |
 | **Trash storage report** | Trash size and share of storage, breakdown by space, file type and age, trashed pages with their attachment storage, and reviewed purges. |
 | **Review queue** | Nothing changes until a Confluence administrator approves. Actions: move to trash, purge from trash, delete old versions, purge trashed pages. Each item is re-checked just before it is changed; jobs run in the background and can be stopped. |
 | **Audit log** | Every request, decision, change, failure, export and settings change, with CSV export. |
@@ -75,11 +75,30 @@ The app itself is free (Apache 2.0). Forge usage is billed to the owner of the D
 | Review queue or audit log page | 2 |
 | Overview and space figures | almost none (served from a cache) |
 | Clean-up, per file | 3–4 |
-| Full scan of a large site (2,500+ spaces, 150,000+ files) | about 15,000–25,000 |
+| Full scan of a large site (2,500+ spaces, 150,000+ files) | about 15,000–30,000 (reading comments adds up to 2 per 100 comments) |
 
 A scan is by far the largest cost, which is why the guard stops scans first and keeps the remaining 10% for browsing and clean-ups. On large sites, scan monthly (Settings → *Automatic scan every* = 30 days, the default for new installations).
 
 Separately from the monthly allowance, Confluence limits how much an app may request per hour. When that limit is reached, scans and clean-ups pause and continue by themselves; this costs nothing.
+
+## Upgrading to 0.1.10 (new permission)
+
+Version 0.1.10 also reads comments, because files added in a comment are stored on the page but only the comment refers to them; earlier versions listed those files as unused. This needs one new permission, `read:comment:confluence`.
+
+1. Add this line under `permissions: scopes:` in your own `manifest.yml` (it is not part of the release zip):
+   ```yaml
+       - read:comment:confluence        # read comments to find files shown or linked there
+   ```
+2. Deploy, then upgrade each installation and accept the new permission:
+   ```bash
+   forge deploy
+   forge deploy -e production
+   forge install --upgrade -e production --site <your-site>.atlassian.net
+   ```
+3. Run **Scan now**. Until that scan finishes, the *unused* list still contains files used in comments.
+4. Reject (or leave) any pending *unused* clean-up requests made before the new scan, and create them again afterwards. Requests made from 0.1.10 on skip any file the latest scan found in use.
+
+If the permission is missing, the scan still finishes, and its status shows *"Comments could not be read"*.
 
 ## Documentation
 
@@ -148,7 +167,7 @@ The app never deletes anything on its own. Every change goes through the review 
 - **Who deleted what** is only known for deletions made through this app (audit log).
 - **Reclaimable storage** counts each file once, in the first category that applies: trash, unused, duplicate copy, old versions.
 - **Duplicates** are matched by file name and size, not by content.
-- **Unused** cannot see links from outside Confluence (email, other tools, direct download links).
+- **Unused** cannot see links from outside Confluence (email, other tools, direct download links). Files in comments are checked from version 0.1.10; after upgrading, run a new full scan before acting on the *unused* list.
 - **Deleting attachment versions** uses the REST v1 "delete content version" endpoint (tested on Confluence Cloud: the oldest versions are removed, the file and its newest versions stay).
 - **Restricted content:** the app only sees what the app user can read. Spaces it cannot read are skipped and reported.
 - **Clean-ups in spaces created before the app was installed** need the app to be given permission in that space first (see above).

@@ -50,7 +50,8 @@ The scan is a chain of async events. Each invocation works for up to 12 minutes 
 | spaces | `GET /wiki/api/v2/spaces` (default and archived) | `spaces` |
 | attachments | `GET /wiki/api/v2/attachments?status=current,archived,trashed` (250 per call, site-wide) | `attachments` |
 | content | per space: `GET /spaces/{id}/pages` and `/blogposts` with `body-format=storage` (50 per call), then trashed ones | `contents`, `attachment_refs`, `attachments.is_referenced` |
-| finalize | SQL only, per space, 200 references at a time | resolved cross-page references, `is_referenced` |
+| comments | site-wide: `GET /wiki/api/v2/footer-comments` and `/inline-comments` with `body-format=storage` (100 per call) | `attachment_refs` for files shown or linked in comments |
+| finalize | SQL only, 200 references at a time | resolved cross-page and comment references, `is_referenced` |
 | dups | SQL only, walks the `dup_key` index in chunks of 2,000 | `dup_count`, `dup_keep` |
 | cleanup | SQL only | deletes rows not seen in this scan |
 | snapshot | SQL only | KVS `summary`, `health_snapshots` |
@@ -68,6 +69,10 @@ For each page body (storage format) `lib/refs.js` extracts:
 - `<ri:attachment>` with `<ri:page>`, `<ri:blog-post>` or `<ri:content-entity>` → cross-page reference, resolved after all spaces are read;
 - Attachments / Gallery macros → every file on the page (or the target page) is used;
 - loose match: the file name, or its base name when at least 4 characters long, appears anywhere in the decoded body.
+
+Comments are analysed the same way in the comments phase. A file added in a comment is stored on the comment's page, but only the comment's body refers to it, so each `<ri:attachment>` in a comment is recorded as a reference to the comment's page (by id) and marked as used in finalize. Loose name matching is not applied to comments. If comments cannot be read (missing permission, or the endpoint is unavailable on a site), the scan notes it and continues; files used only in comments may then look unused.
+
+Clean-up requests created from the *unused* finding remember that, and the executor skips any of their files that the latest scan found in use.
 
 An attachment is *unused* only if none of these match **and** it has not changed for `unusedMinAgeDays`.
 

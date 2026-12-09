@@ -12,6 +12,7 @@ Please do **not** open a public issue. Use GitHub's *Report a vulnerability* (pr
 | `read:space:confluence` | List spaces |
 | `read:page:confluence` | List pages and blog posts, read page bodies to find attachment references (bodies are not stored) |
 | `read:attachment:confluence` | List attachment metadata |
+| `read:comment:confluence` | Read comment bodies to find files shown or linked in comments, so they are not reported as unused (bodies are not stored) |
 | `delete:attachment:confluence` | Approved requests: move attachments to trash, purge from trash |
 | `delete:page:confluence`, `delete:blogpost:confluence` | Approved requests: purge trashed pages and blog posts |
 | `delete:content:confluence` | Approved requests: delete historical attachment versions (REST v1) |

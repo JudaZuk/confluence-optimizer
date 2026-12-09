@@ -82,7 +82,7 @@ npm install
 forge deploy -e production
 ```
 
-Database migrations run automatically after an upgrade. If Forge reports that the new version needs new permissions, run `forge install --upgrade -e production --site <site>` and accept.
+Database migrations run automatically after an upgrade. Version 0.1.10 adds the permission `read:comment:confluence`; add it to your local `manifest.yml` first (see the README, "Upgrading to 0.1.10"). If Forge reports that the new version needs new permissions, run `forge install --upgrade -e production --site <site>` and accept.
 
 ## Sharing with other sites
 
