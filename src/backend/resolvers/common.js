@@ -10,7 +10,7 @@ import { budgetStatus } from '../usage.js';
 import { computeTrashReport, exemptSpaceIds, requestSummary } from '../summary.js';
 import { createRequest, listRequests, getRequest, cancelRequest, retryFailed, RequestError } from '../requests.js';
 import { audit, AUDIT_EVENTS } from '../audit.js';
-import { ForbiddenError } from '../auth.js';
+import { ForbiddenError, needsUserConsent } from '../auth.js';
 import { SCHEMA_VERSION, schemaLooksComplete } from '../db/schema.js';
 import { migrateQueue } from '../queues.js';
 
@@ -22,6 +22,8 @@ export function safe(fn) {
     try {
       return await fn(req);
     } catch (err) {
+      // Let Forge show the "Allow access" prompt (needed after new permissions).
+      if (needsUserConsent(err)) throw err;
       if (err instanceof ForbiddenError) return { error: err.message, forbidden: true };
       if (err instanceof RequestError) return { error: err.message };
       if (err instanceof BudgetError) return { error: err.message, budget: true };

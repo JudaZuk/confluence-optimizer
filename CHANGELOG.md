@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.11 – 2026-12-09
+
+- Fixed: after the 0.1.10 update (new permission), Confluence administrators saw "Administrators only". Confluence refuses checks made as a user until that user allows an app's new permissions, and the app treated the refusal as "not an administrator". The administrator check now falls back to asking Confluence as the app (`GET /wiki/rest/api/user?accountId=…&expand=operations`, existing permission `read:confluence-user`). If that fails too, the refusal is passed to Forge so it can show its "Allow access" prompt
+- Errors from these checks are now logged (`forge logs`), instead of being dropped
+- The "Administrators only" message explains what to do after an update
+- No new permissions: deploying 0.1.11 upgrades existing installations automatically
+
 ## 0.1.10 – 2026-12-09
 
 - Fixed: files added in comments were listed as unused. Files added in a comment are stored on the page, but only the comment refers to them. Scans now read all footer and inline comments (new phase "Reading comments") and mark the files they show or link to as used

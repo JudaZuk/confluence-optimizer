@@ -169,6 +169,16 @@ export function getCurrentUserOperations() {
   return request('user', route`/wiki/rest/api/user/current?${q}`);
 }
 
+/**
+ * Fallback asked as the app: a user's site-wide operations by account ID. Used
+ * when the call as the user fails, for example while the user has not yet
+ * allowed permissions added in an app update.
+ */
+export function getUserOperationsAsApp(accountId) {
+  const q = new URLSearchParams({ accountId, expand: 'operations' });
+  return request('app', route`/wiki/rest/api/user?${q}`);
+}
+
 /** REST v2: operations the signed-in user may perform on a space. */
 export function getSpacePermittedOperations(spaceId) {
   return request('user', route`/wiki/api/v2/spaces/${spaceId}/operations`);

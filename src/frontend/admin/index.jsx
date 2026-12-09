@@ -82,7 +82,13 @@ function AdminApp() {
   if (forbidden) {
     return (
       <SectionMessage appearance="error" title="Administrators only">
-        <Text>Only Confluence administrators can use this page. Space admins can find storage cleanup in their space settings.</Text>
+        <Stack space="space.100">
+          <Text>Only Confluence administrators can use this page. Space admins can find storage cleanup in their space settings.</Text>
+          <Text>
+            If you are an administrator and see this right after an app update, reload the page and choose Allow access if Confluence asks.
+            If it still appears, see "Administrators only after an update" in the README.
+          </Text>
+        </Stack>
       </SectionMessage>
     );
   }

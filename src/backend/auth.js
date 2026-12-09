@@ -2,7 +2,7 @@
 // resolvers never trust the UI: every call is checked here, as the user.
 
 import { queryOne } from './db/sql.js';
-import { getCurrentUserOperations, getSpaceOperationsForUser, getSpacePermittedOperations } from './confluence.js';
+import { getCurrentUserOperations, getSpaceOperationsForUser, getSpacePermittedOperations, getUserOperationsAsApp } from './confluence.js';
 
 export class ForbiddenError extends Error {
   constructor(message) {
@@ -24,6 +24,27 @@ async function cached(key, fn) {
   return value;
 }
 
+/**
+ * True when Confluence refused a call made as the user because the user has not
+ * (yet) allowed the app's current permissions, for example after an update that
+ * added a permission. Such errors must reach Forge unchanged: Forge then shows
+ * the user the "Allow access" prompt. Treating them as "not an admin" would hide
+ * that prompt and lock everyone out.
+ */
+export function needsUserConsent(err) {
+  return Boolean(
+    err && (err.name === 'NeedsAuthenticationError' || err.constructor?.name === 'NeedsAuthenticationError' ||
+      err.code === 'NEEDS_AUTHENTICATION_ERR' || err.needsAuthentication),
+  );
+}
+
+function rethrowConsent(err) {
+  if (needsUserConsent(err)) {
+    console.warn('user has not yet allowed the app\'s current permissions; asking Forge to show "Allow access"');
+    throw err;
+  }
+}
+
 const hasOp = (ops, operation, targetType) =>
   Array.isArray(ops) && ops.some((o) => o?.operation === operation && o?.targetType === targetType);
 
@@ -34,7 +55,19 @@ export async function isSiteAdmin(accountId) {
     try {
       const user = await getCurrentUserOperations();
       return hasOp(user?.operations, 'administer', 'application');
-    } catch {
+    } catch (err) {
+      // Asking as the user failed (typically right after an update that added a
+      // permission the user has not allowed yet). Ask as the app instead, so
+      // administrators are not locked out.
+      console.warn(`site admin check as the user failed (${err.status || err.code || err.name}: ${err.message}); checking as the app`);
+      try {
+        const user = await getUserOperationsAsApp(accountId);
+        if (Array.isArray(user?.operations)) return hasOp(user.operations, 'administer', 'application');
+        console.warn('site admin check as the app returned no operations');
+      } catch (appErr) {
+        console.warn(`site admin check as the app failed: ${appErr.status || ''} ${appErr.message}`);
+      }
+      rethrowConsent(err);
       return false;
     }
   });
@@ -58,6 +91,7 @@ export async function isSpaceAdmin(accountId, spaceKey, spaceId) {
         attempts.push(`v2: ${ops.map((o) => `${o.operation}/${o.targetType}`).join(',') || 'none'}`);
         if (hasOp(ops, 'administer', 'space')) return true;
       } catch (err) {
+        rethrowConsent(err);
         attempts.push(`v2 failed: ${err.status || ''} ${err.message}`);
       }
     }
@@ -67,6 +101,7 @@ export async function isSpaceAdmin(accountId, spaceKey, spaceId) {
       attempts.push(`v1: ${ops.map((o) => `${o.operation}/${o.targetType}`).join(',') || 'none'}`);
       if (hasOp(ops, 'administer', 'space')) return true;
     } catch (err) {
+      rethrowConsent(err);
       attempts.push(`v1 failed: ${err.status || ''} ${err.message}`);
     }
     console.warn(`space admin check denied for space ${spaceKey}: ${attempts.join(' | ')}`);

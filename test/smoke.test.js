@@ -64,6 +64,10 @@ forge.confluence = async (path, options) => {
   const method = options.method || 'GET';
   const url = new URL(`https://x${path}`);
   const p = url.pathname;
+  if (p === '/wiki/rest/api/user') {
+    const id = url.searchParams.get('accountId') || '';
+    return { status: 200, body: { accountId: id, operations: id.startsWith('admin') ? [{ operation: 'administer', targetType: 'application' }] : [{ operation: 'use', targetType: 'application' }] } };
+  }
   if (p === '/wiki/rest/api/user/current') {
     return { status: 200, body: { operations: currentUser.startsWith('admin') ? [{ operation: 'administer', targetType: 'application' }] : [] } };
   }
@@ -456,5 +460,40 @@ test('old versions are deleted by their real numbers, permission errors are expl
     assert.equal(retry.itemCount, 1, 'only the failed item');
   } finally {
     forge.confluence = realConfluence;
+  }
+});
+
+test('after an update that added a permission, administrators are not locked out', async () => {
+  const realConfluence = forge.confluence;
+  class NeedsAuthenticationError extends Error {
+    constructor() { super('Authentication Required'); this.name = 'NeedsAuthenticationError'; this.code = 'NEEDS_AUTHENTICATION_ERR'; }
+  }
+  // Calls made as the user fail until the user allows the new permission.
+  forge.confluence = async (path, options, principal) => {
+    if (principal === 'user') throw new NeedsAuthenticationError();
+    return realConfluence(path, options, principal);
+  };
+  try {
+    currentUser = 'admin-consent';
+    const status = await call(app.adminResolver, 'getStatus');
+    assert.equal(status.forbidden, undefined, 'administrator recognised by the check made as the app');
+    assert.equal(status.error, undefined, status.error);
+
+    currentUser = 'user-consent';
+    const denied = await call(app.adminResolver, 'getStatus');
+    assert.equal(denied.forbidden, true, 'a non-admin is still refused');
+
+    // If the app cannot check either, the consent error reaches Forge (which
+    // then shows "Allow access") instead of a silent "not an administrator".
+    forge.confluence = async (path, options, principal) => {
+      if (principal === 'user') throw new NeedsAuthenticationError();
+      if (path.startsWith('/wiki/rest/api/user?')) return { status: 403, body: { message: 'Forbidden' } };
+      return realConfluence(path, options, principal);
+    };
+    currentUser = 'admin-consent-2';
+    await assert.rejects(call(app.adminResolver, 'getStatus'), /Authentication Required/);
+  } finally {
+    forge.confluence = realConfluence;
+    currentUser = 'admin-1';
   }
 });

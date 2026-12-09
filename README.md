@@ -100,6 +100,17 @@ Version 0.1.10 also reads comments, because files added in a comment are stored 
 
 If the permission is missing, the scan still finishes, and its status shows *"Comments could not be read"*.
 
+### "Administrators only" after an update
+
+Any update that adds a permission changes what the app may do *on behalf of each user*. Until a user allows the new permission, Confluence refuses the app's checks made as that user. In 0.1.10 the app read that refusal as "not an administrator", so administrators saw **Administrators only** on the app's page.
+
+From 0.1.11 the app handles this:
+
+- If the check made as the user fails, the app asks Confluence as the app whether the user is a Confluence administrator, so administrators get in straight away.
+- If that check also fails, Confluence is asked to show its **Allow access** prompt. Choose *Allow access*, then reload the page.
+
+If you are on 0.1.10 and locked out, deploy 0.1.11 or later. It adds no permissions, so it reaches every installation without another approval.
+
 ## Documentation
 
 - [Install and operate](docs/INSTALL.md)
