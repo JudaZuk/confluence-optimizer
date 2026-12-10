@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.16 – 2026-12-10
+
+- The version-count check now runs once by itself after the update (in the background, 3,000 largest files, the same number as each scan), instead of through a button. The "Check version counts now" button and its notice under *Many old versions* are removed; progress is shown next to *Scan now* while the check runs
+- The check is skipped while the monthly usage limit is reached, and starts once it is not
+- No new permissions, no database changes
+
+## 0.1.15 – 2026-12-10
+
+- Fixed: "Check version counts now" (and the scan's version check) stopped with error 8175 on large sites: the query let the database sort every matching file by size, which exceeds Forge SQL's per-query memory limit. It now walks the size index from the largest file down, 500 rows per query, picks the files to check in code, and remembers where it was between steps
+- Files under 1 MB are no longer checked (their old versions use little space)
+- No new permissions, no database changes
+
 ## 0.1.14 – 2026-12-10
 
 - Fixed: version counts could be far too high (for example "45 versions" for a file with only its current version). Confluence's attachment list only gives the latest version number, which stays high after old versions are deleted. The app now stores the real count separately from the latest version number:

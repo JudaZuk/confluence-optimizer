@@ -74,72 +74,6 @@ function flags(row) {
  * Searchable, filterable list of attachments with selection and review-queue actions.
  * mode: 'admin' (site-wide, space filter available) or 'space' (scoped on the server).
  */
-/**
- * Version counts start from Confluence's latest version number, which is too
- * high when old versions were deleted. Checked counts replace it.
- */
-function VersionCheck({ isAdmin }) {
-  const [job, setJob] = useState(null);
-  const [error, setError] = useState(null);
-  const [busy, setBusy] = useState(false);
-
-  const load = async () => {
-    if (!isAdmin) return;
-    try {
-      const res = await call('getVersionCheck');
-      setJob(res?.job || null);
-    } catch (err) {
-      setError(String(err?.message || err));
-    }
-  };
-  useEffect(() => {
-    load();
-  }, [isAdmin]);
-  useEffect(() => {
-    if (job?.status !== 'running') return undefined;
-    const t = setInterval(load, 10000);
-    return () => clearInterval(t);
-  }, [job?.status]);
-
-  const start = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await call('startVersionCheck');
-      if (res?.error) setError(res.error);
-      else setJob(res.job);
-    } catch (err) {
-      setError(String(err?.message || err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const running = job?.status === 'running';
-  return (
-    <SectionMessage appearance="information">
-      <Stack space="space.100">
-        <Text>
-          Confluence only reports a file's latest version number. When old versions were deleted earlier, that number is higher
-          than the versions that exist (version 45 can be the only one left). Each scan checks the real count of the 3,000 largest
-          such files; checked counts are used from then on. Deleting old versions also skips files that have too few, and corrects them.
-        </Text>
-        {running ? <Text>{`Checking version counts… ${formatNumber(job.checked)} files checked, ${formatNumber(job.corrected)} corrected so far.`}</Text> : null}
-        {job?.status === 'done' ? (
-          <Text>{`Last check (${formatDate(job.finishedAt)}): ${formatNumber(job.checked)} files checked, ${formatNumber(job.corrected)} corrected. Reload the list to see the result.`}</Text>
-        ) : null}
-        {job?.status === 'stopped' || job?.status === 'failed' ? <Text>{`Last check stopped: ${job.reason || job.error || 'unknown reason'}.`}</Text> : null}
-        {isAdmin ? (
-          <Inline>
-            <Button isDisabled={busy || running} onClick={start}>Check version counts now (2,000 largest files)</Button>
-          </Inline>
-        ) : null}
-        <ErrorMessage error={error} />
-      </Stack>
-    </SectionMessage>
-  );
-}
-
 export function AttachmentExplorer({ mode, spaces = [], preset, settings, canRequest = true }) {
   const [filters, setFilters] = useState({ finding: 'all', status: 'live', category: '', olderThanDays: 0, minSizeMb: '', q: '', spaceId: '' });
   const [sort, setSort] = useState('size_desc');
@@ -323,7 +257,6 @@ export function AttachmentExplorer({ mode, spaces = [], preset, settings, canReq
           </Text>
         </SectionMessage>
       ) : null}
-      {filters.finding === 'versions' ? <VersionCheck isAdmin={mode === 'admin'} /> : null}
       {filters.finding === 'duplicates' ? (
         <SectionMessage appearance="information">
           <Text>Probable duplicates share the same file name and size. File contents are not compared.</Text>

@@ -128,13 +128,16 @@ export function createFakeDb() {
       }
       return { rows: { affectedRows: 1 } };
     }
-    if (q.startsWith('SELECT id, version_number, api_version FROM attachments')) {
+    if (q.startsWith('SELECT id, stored_bytes, version_number, api_version, versions_checked_at, status FROM attachments USE INDEX (idx_att_stored)')) {
       const limit = Number(/LIMIT (\d+)/.exec(q)[1]);
+      const [min, ...rest] = params;
+      const max = q.includes('stored_bytes <= ?') ? rest.shift() : null;
+      const exclude = new Set(rest);
       const rows = [...table('attachments').values()]
-        .filter((r) => ['current', 'archived'].includes(r.status) && r.version_number > 1 && (r.versions_checked_at == null || r.versions_checked_at < params[0]))
+        .filter((r) => r.stored_bytes >= min && (max == null || r.stored_bytes <= max) && !exclude.has(r.id))
         .sort((a, b) => b.stored_bytes - a.stored_bytes)
         .slice(0, limit);
-      return { rows: rows.map((r) => ({ id: r.id, version_number: r.version_number, api_version: r.api_version ?? null })) };
+      return { rows: rows.map((r) => ({ id: r.id, stored_bytes: r.stored_bytes, version_number: r.version_number, api_version: r.api_version ?? null, versions_checked_at: r.versions_checked_at ?? null, status: r.status })) };
     }
     if (q.startsWith('UPDATE attachments SET version_number = CASE id')) {
       const n = (params.length - 1) / 7;

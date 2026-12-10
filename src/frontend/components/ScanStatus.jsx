@@ -16,7 +16,7 @@ const PHASE_LABELS = {
   rules: 'Applying retention rules',
 };
 
-export function ScanStatus({ scan, usage, isAdmin, onStart, onCancel }) {
+export function ScanStatus({ scan, usage, isAdmin, onStart, onCancel, versionCheck }) {
   const c = scan?.counters || {};
   const running = scan?.status === 'running';
   const paused = scan?.status === 'paused';
@@ -93,6 +93,9 @@ export function ScanStatus({ scan, usage, isAdmin, onStart, onCancel }) {
               ))}
             </Stack>
           </SectionMessage>
+        ) : null}
+        {versionCheck?.status === 'running' ? (
+          <Text>{`Correcting version counts in the background (once, after the update): ${formatNumber(versionCheck.checked)} files checked, ${formatNumber(versionCheck.corrected)} corrected so far.`}</Text>
         ) : null}
         {scan?.status === 'done' && commentSkips.length ? (
           <SectionMessage appearance="warning" title="Comments could not be read">

@@ -556,13 +556,47 @@ test('real version counts survive later scans, and can be checked on demand', as
   // Someone deletes version 45 in Confluence: the on-demand check corrects it.
   site.versions.att8 = [46];
   atts.get('att8').versions_checked_at = null;
-  const started = await call(app.adminResolver, 'startVersionCheck');
-  assert.equal(started.error, undefined, started.error);
-  assert.equal(started.job.status, 'running');
+  // Opening the admin page starts the one-time check after the update.
+  forge.kv.delete('versions:initial');
+  forge.kv.delete('versions:job');
+  const status = await call(app.adminResolver, 'getStatus');
+  assert.equal(status.versionCheck?.status, 'running', 'progress shown in the status');
   await drain('coam-scan', app.scanWorker);
+  const again = await call(app.adminResolver, 'getStatus');
+  assert.equal(again.versionCheck, null, 'runs once; nothing shown when finished');
   const { job } = await call(app.adminResolver, 'getVersionCheck');
   assert.equal(job.status, 'done');
   assert.ok(job.corrected >= 1);
   assert.equal(atts.get('att8').version_number, 1);
   assert.equal(atts.get('att8').stored_bytes, 18_000_000);
+});
+
+test('the version check walks the size index in small steps, across files of equal size', async () => {
+  const { checkVersionCounts } = await import('../src/backend/versions.js');
+  const atts = db.table('attachments');
+  const ids = [];
+  for (let i = 0; i < 1100; i += 1) {
+    const id = `big${String(i).padStart(4, '0')}`;
+    ids.push(id);
+    // 1,100 files of the same size: more ties than one step reads.
+    atts.set(id, { id, title: `${id}.bin`, status: 'current', file_size: 2_000_000, version_number: 3, api_version: 3, stored_bytes: 6_000_000, versions_checked_at: null });
+    site.versions[id] = [3];
+  }
+  try {
+    let cursor = null;
+    let total = 0;
+    for (let round = 0; round < 20; round += 1) {
+      const res = await checkVersionCounts({ limit: 400, deadline: Date.now() + 60_000, cursor });
+      total += res.checked;
+      cursor = res.cursor;
+      if (res.done) break;
+    }
+    assert.equal(total, 1100, 'every file checked once, none skipped at step boundaries');
+    assert.ok(ids.every((id) => atts.get(id).version_number === 1 && atts.get(id).stored_bytes === 2_000_000));
+  } finally {
+    for (const id of ids) {
+      atts.delete(id);
+      delete site.versions[id];
+    }
+  }
 });

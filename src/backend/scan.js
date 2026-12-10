@@ -28,11 +28,7 @@ import { auditSafe, AUDIT_EVENTS } from './audit.js';
 import { takeSnapshot, runSummaryJob } from './summary.js';
 import { budgetStatus } from './usage.js';
 import { applyRetentionRules } from './rules.js';
-import { checkVersionCounts, runVersionCheckJob } from './versions.js';
-
-// Files whose real version count is checked per scan (largest first). Costs one
-// Confluence API call per file and about one database request per 50 files.
-export const VERSION_CHECKS_PER_SCAN = 3000;
+import { checkVersionCounts, runVersionCheckJob, VERSION_CHECKS_PER_SCAN } from './versions.js';
 
 const STATE_KEY = 'scan:state';
 const SYNC_CHUNK = 1000;
@@ -538,11 +534,17 @@ async function syncAttachmentsOfPages(items, space, pass, analysed) {
 async function stepVersions(state) {
   const done = state.versionChecks || 0;
   if (done >= VERSION_CHECKS_PER_SCAN) return { ...state, phase: 'cleanup' };
-  const res = await checkVersionCounts({ limit: Math.min(200, VERSION_CHECKS_PER_SCAN - done), deadline: Date.now() + 60_000 });
+  let res;
+  try {
+    res = await checkVersionCounts({ limit: Math.min(200, VERSION_CHECKS_PER_SCAN - done), deadline: Date.now() + 60_000, cursor: state.versionCursor });
+  } catch (err) {
+    if (err.rateLimited && err.versionCursor !== undefined) state.versionCursor = err.versionCursor;
+    throw err;
+  }
   state.counters.versionChecks = (state.counters.versionChecks || 0) + res.checked;
   state.counters.versionsCorrected = (state.counters.versionsCorrected || 0) + res.corrected;
-  const next = { ...state, versionChecks: done + res.checked };
-  return res.done || res.checked === 0 ? { ...next, phase: 'cleanup' } : next;
+  const next = { ...state, versionChecks: done + res.checked, versionCursor: res.cursor };
+  return res.done ? { ...next, phase: 'cleanup', versionCursor: null } : next;
 }
 
 /** Known version count, updated with versions uploaded since it was checked. */
@@ -690,7 +692,7 @@ async function stepDups(state) {
      WHERE dup_key > ? ORDER BY dup_key LIMIT ${DUP_CHUNK}`,
     [state.dupCursor || ''],
   );
-  if (!rows.length) return { ...state, phase: 'versions', dupCursor: '', versionChecks: 0 };
+  if (!rows.length) return { ...state, phase: 'versions', dupCursor: '', versionChecks: 0, versionCursor: null };
 
   let batch = rows;
   let nextCursor = String(rows[rows.length - 1].dup_key);

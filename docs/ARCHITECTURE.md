@@ -53,7 +53,7 @@ The scan is a chain of async events. Each invocation works for up to 12 minutes 
 | comments | site-wide: `GET /wiki/api/v2/footer-comments` and `/inline-comments` with `body-format=storage` (100 per call) | `attachment_refs` for files shown or linked in comments |
 | finalize | SQL only, 200 references at a time | resolved cross-page and comment references, `is_referenced` |
 | dups | SQL only, walks the `dup_key` index in chunks of 2,000 | `dup_count`, `dup_keep` |
-| versions | `GET /wiki/api/v2/attachments/{id}/versions` for up to 3,000 of the largest files with `version_number > 1` not checked in the last 90 days; one `UPDATE … CASE` per 50 files | real `version_number` (count), `api_version`, `stored_bytes`, `versions_checked_at` |
+| versions | walks `idx_att_stored` from the largest file down (500 narrow rows per query, files ≥ 1 MB), picks files with `version_number > 1` not checked in the last 90 days, and calls `GET /wiki/api/v2/attachments/{id}/versions` for up to 3,000 of them; one `UPDATE … CASE` per batch | real `version_number` (count), `api_version`, `stored_bytes`, `versions_checked_at` |
 | cleanup | SQL only | deletes rows not seen in this scan |
 | snapshot | SQL only | KVS `summary`, `health_snapshots` |
 | rules | SQL only | pending `requests` |

@@ -12,6 +12,7 @@ import { spaceResolver as spaceResolverImpl } from './backend/resolvers/space.js
 import { scanWorker as scanWorkerImpl } from './backend/scan.js';
 import { execWorker as execWorkerImpl } from './backend/executor.js';
 import { withUsageFlush, budgetStatus } from './backend/usage.js';
+import { ensureInitialVersionCheck } from './backend/versions.js';
 
 // Every entry point saves its SQL request count when it finishes (usage guard).
 export const adminResolver = withUsageFlush(adminResolverImpl);
@@ -26,7 +27,8 @@ export async function lifecycle() {
 
 /** Async consumer with a 15 minute budget, as Forge recommends for migrations. */
 export const migrateWorker = withUsageFlush(async (event) => {
-  await setupDatabase(event?.body?.reason || 'queue');
+  const result = await setupDatabase(event?.body?.reason || 'queue');
+  if (result === 'ready') await ensureInitialVersionCheck();
 });
 
 /**
@@ -40,6 +42,7 @@ export const daily = withUsageFlush(async () => {
     await migrateQueue.push({ body: { reason: 'daily' } });
     return;
   }
+  await ensureInitialVersionCheck();
   const stuck = await query(
     "SELECT id FROM requests WHERE status IN ('approved', 'running') AND (lease_until IS NULL OR lease_until < ?) LIMIT 20",
     [toSqlDate(new Date())],

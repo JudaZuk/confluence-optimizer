@@ -11,6 +11,7 @@ import { computeTrashReport, exemptSpaceIds, requestSummary } from '../summary.j
 import { createRequest, listRequests, getRequest, cancelRequest, retryFailed, RequestError } from '../requests.js';
 import { audit, AUDIT_EVENTS } from '../audit.js';
 import { ForbiddenError, needsUserConsent } from '../auth.js';
+import { ensureInitialVersionCheck, getVersionCheckJob } from '../versions.js';
 import { SCHEMA_VERSION, schemaLooksComplete } from '../db/schema.js';
 import { migrateQueue } from '../queues.js';
 
@@ -164,7 +165,14 @@ export function commonHandlers(getScope) {
       const scope = await getScope(context);
       const ready = await schemaReady();
       const settings = await getSettings();
+      let versionCheck = null;
+      if (ready && scope.isAdmin && !scope.spaceId) {
+        await ensureInitialVersionCheck(); // once, after the update that added real version counts
+        const job = await getVersionCheckJob();
+        if (job?.status === 'running') versionCheck = { status: job.status, checked: job.checked, corrected: job.corrected };
+      }
       return {
+        versionCheck,
         ready,
         scope: { spaceId: scope.spaceId || null, spaceKey: scope.spaceKey || null, isAdmin: scope.isAdmin },
         scan: await getScanState(),
