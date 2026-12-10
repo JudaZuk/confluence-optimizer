@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.13 – 2026-12-10
+
+- Fixed: the Overview chart "Largest spaces (GB)" showed only numbers and no bars (size and space were swapped). Spaces are now listed by key, largest on top
+- The "Storage by file type" chart gives each file type its own colour (the default palette repeated colours, so Audio/Office, Diagrams/Video and Executables/Images looked the same)
+- The Overview hint for unused files now says "Not referenced on any page or in any comment"
+- No new permissions, no database changes
+
 ## 0.1.12 – 2026-12-09
 
 - Fixed: Confluence administrators still saw "Administrators only" with 0.1.11. If neither the check made as the user nor the check made as the app confirms an administrator, the app's page in Confluence administration now relies on Confluence's own check for that page (it only shows it to administrators). Every step of the check is logged

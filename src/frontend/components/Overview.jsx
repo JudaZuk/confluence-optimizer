@@ -11,10 +11,18 @@ const CATEGORY_LABELS = {
   design: 'Design/CAD', diagram: 'Diagrams', text: 'Text/data', executable: 'Executables', other: 'Other',
 };
 
+// One distinct colour per file type (the chart's default palette repeats colours).
+const CATEGORY_COLORS = [
+  { key: 'Images', value: '#1D7AFC' }, { key: 'Video', value: '#E2483D' }, { key: 'Audio', value: '#8F7EE7' },
+  { key: 'PDF', value: '#CF9F02' }, { key: 'Office', value: '#22A06B' }, { key: 'Archives', value: '#E56910' },
+  { key: 'Design/CAD', value: '#6CC3E0' }, { key: 'Diagrams', value: '#943D73' }, { key: 'Text/data', value: '#626F86' },
+  { key: 'Executables', value: '#5E4DB2' }, { key: 'Other', value: '#B3B9C4' },
+];
+
 const FINDING_ROWS = [
   { key: 'trash', label: 'In trash', hint: 'Deleted files, and files on deleted pages. Still counted against storage until purged' },
   { key: 'versions', label: 'Old versions', hint: 'Versions beyond the number you keep (estimated size)' },
-  { key: 'unused', label: 'Unused files', hint: 'Not referenced on any page' },
+  { key: 'unused', label: 'Unused files', hint: 'Not referenced on any page or in any comment' },
   { key: 'duplicates', label: 'Probable duplicates', hint: 'Same name and size; reclaimable = extra copies' },
   { key: 'stale', label: 'On stale pages', hint: 'Pages not edited for the stale threshold' },
   { key: 'large', label: 'Large files', hint: 'Above the large-file threshold' },
@@ -78,7 +86,9 @@ export function Overview({ summary, history = [], onReview, isSite }) {
   }));
 
   const typeData = summary.byType.filter((r) => r.bytes > 0).map((r) => ({ type: CATEGORY_LABELS[r.category] || r.category, gb: bytesToGb(r.bytes) }));
-  const spaceData = (summary.bySpace || []).slice(0, 10).map((r) => ({ space: r.key, gb: bytesToGb(r.bytes) }));
+  // Category on xAccessor, size on yAccessor. The chart draws the first item at
+  // the bottom, so the list is reversed to put the largest space on top.
+  const spaceData = (summary.bySpace || []).slice(0, 10).map((r) => ({ space: r.key, gb: bytesToGb(r.bytes) })).reverse();
   const monthData = (summary.byMonth || []).map((r) => ({ month: r.month, gb: bytesToGb(r.bytes) }));
   const historyData = history.map((h) => ({ date: formatDate(h.takenAt), score: h.score, series: 'Health score' }));
 
@@ -129,12 +139,12 @@ export function Overview({ summary, history = [], onReview, isSite }) {
       <Inline space="space.300" shouldWrap>
         {typeData.length ? (
           <Card>
-            <DonutChart data={typeData} colorAccessor="type" labelAccessor="type" valueAccessor="gb" title="Storage by file type (GB)" />
+            <DonutChart data={typeData} colorAccessor="type" labelAccessor="type" valueAccessor="gb" colorPalette={CATEGORY_COLORS} title="Storage by file type (GB)" />
           </Card>
         ) : null}
         {isSite && spaceData.length ? (
           <Card>
-            <HorizontalBarChart data={spaceData} xAccessor="gb" yAccessor="space" title="Largest spaces (GB)" />
+            <HorizontalBarChart data={spaceData} xAccessor="space" yAccessor="gb" title="Largest spaces (GB)" />
           </Card>
         ) : null}
       </Inline>
