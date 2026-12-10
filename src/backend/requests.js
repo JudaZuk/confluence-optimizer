@@ -68,13 +68,15 @@ async function resolveItems({ action, selection, spaceId, settings, keep }) {
   const count = await queryOne(`SELECT COUNT(*) AS n FROM attachments a WHERE ${where} AND ${statusClause}`, [...params, ...statusParams]);
   const order = Number(count?.n) > MAX_ITEMS_PER_REQUEST ? 'ORDER BY a.stored_bytes DESC' : '';
   const rows = await query(
-    `SELECT a.id, a.title, a.space_id, a.version_number, ${bytesExpr} AS bytes
+    `SELECT a.id, a.title, a.space_id, COALESCE(a.api_version, a.version_number) AS api_version, ${bytesExpr} AS bytes
      FROM attachments a
      WHERE ${where} AND ${statusClause}
      ${order} LIMIT ${MAX_ITEMS_PER_REQUEST}`,
     [...bytesParams, ...params, ...statusParams],
   );
-  return rows.map((r) => ({ id: r.id, kind: 'attachment', title: r.title, spaceId: r.space_id, bytes: Number(r.bytes) || 0, version: r.version_number }));
+  // `version` is Confluence's latest version number: the executor compares it
+  // with the file's current one to notice uploads made after the request.
+  return rows.map((r) => ({ id: r.id, kind: 'attachment', title: r.title, spaceId: r.space_id, bytes: Number(r.bytes) || 0, version: r.api_version }));
 }
 
 /**

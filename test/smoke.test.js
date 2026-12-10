@@ -34,7 +34,10 @@ const site = {
   attachmentsPage2: [
     att('att5', 'lost.docx', '999'), att('att6', 'used.png', '2', { mediaType: 'image/png' }),
     att('att7', 'from-comment.pdf', '2', { fileSize: 777 }),
+    // Latest version 45, but versions 1–44 were deleted earlier: only one exists.
+    att('att8', 'PlanungsDB.accdb', '2', { fileSize: 18_000_000, version: { number: 45, createdAt: '2015-04-27T00:00:00.000Z', authorId: 'u9' } }),
   ],
+  versions: { att8: [45] },
   footerComments: [
     // A reply: only the link says which page it belongs to.
     { id: 'c1', status: 'current', _links: { webui: '/spaces/ENG/pages/2/Two?focusedCommentId=c1' },
@@ -83,6 +86,10 @@ forge.confluence = async (path, options) => {
   }
   if (p === '/wiki/api/v2/footer-comments') return { status: 200, body: { results: site.footerComments, _links: { base: BASE } } };
   if (p === '/wiki/api/v2/inline-comments') return { status: 404, body: { errors: [{ title: 'Not Found' }] } };
+  {
+    const m = /^\/wiki\/api\/v2\/attachments\/([^/]+)\/versions$/.exec(p);
+    if (m && site.versions?.[m[1]]) return { status: 200, body: { results: site.versions[m[1]].map((n) => ({ number: n })), _links: {} } };
+  }
   if (p === '/wiki/api/v2/attachments') {
     assert.equal(url.searchParams.get('status'), 'current,archived,trashed');
     if (url.searchParams.get('cursor') === 'abc') return { status: 200, body: { results: site.attachmentsPage2, _links: { base: BASE } } };
@@ -140,7 +147,7 @@ test('a full scan indexes the site and analyses references', async () => {
 
   const state = forge.kv.get('scan:state');
   assert.equal(state.status, 'done', JSON.stringify(state));
-  assert.equal(state.counters.attachments, 7);
+  assert.equal(state.counters.attachments, 8);
   assert.equal(state.counters.comments, 2, 'footer comments read');
   assert.equal(state.counters.pages, 2);
 
@@ -148,6 +155,10 @@ test('a full scan indexes the site and analyses references', async () => {
   assert.equal(atts.get('att1').is_referenced, 1, 'image shown on its page is used');
   assert.equal(atts.get('att2').is_referenced, 0, 'zip not referenced anywhere is unused');
   assert.equal(atts.get('att7').is_referenced, 1, 'file shown only in a comment (reply) is used');
+  const planung = atts.get('att8');
+  assert.equal(planung.version_number, 1, 'real number of versions, not the latest version number');
+  assert.equal(planung.api_version, 45);
+  assert.equal(planung.stored_bytes, 18_000_000, 'size counts the one version that exists');
   assert.equal(atts.get('att3').is_referenced, 1, 'file linked from another page is used');
   assert.ok((state.skipped || []).some((x) => x.space === '(inline comments)'), 'unreadable inline comments are noted, scan still finishes');
   assert.equal(atts.get('att1').type_category, 'image');
@@ -524,4 +535,34 @@ test('on the admin page, a "no" from the check made as the user does not lock an
     forge.confluence = realConfluence;
     currentUser = 'admin-1';
   }
+});
+
+test('real version counts survive later scans, and can be checked on demand', async () => {
+  currentUser = 'admin-1';
+  const atts = db.table('attachments');
+  assert.equal(atts.get('att8').version_number, 1);
+
+  // A new version is uploaded: the checked count goes up by one, not to 46.
+  const att8 = site.attachmentsPage2.find((a) => a.id === 'att8');
+  att8.version = { ...att8.version, number: 46 };
+  site.versions.att8 = [45, 46];
+  await call(app.adminResolver, 'startScan');
+  await drain('coam-scan', app.scanWorker);
+  assert.equal(forge.kv.get('scan:state').status, 'done');
+  assert.equal(atts.get('att8').version_number, 2);
+  assert.equal(atts.get('att8').api_version, 46);
+  assert.equal(atts.get('att8').stored_bytes, 36_000_000);
+
+  // Someone deletes version 45 in Confluence: the on-demand check corrects it.
+  site.versions.att8 = [46];
+  atts.get('att8').versions_checked_at = null;
+  const started = await call(app.adminResolver, 'startVersionCheck');
+  assert.equal(started.error, undefined, started.error);
+  assert.equal(started.job.status, 'running');
+  await drain('coam-scan', app.scanWorker);
+  const { job } = await call(app.adminResolver, 'getVersionCheck');
+  assert.equal(job.status, 'done');
+  assert.ok(job.corrected >= 1);
+  assert.equal(atts.get('att8').version_number, 1);
+  assert.equal(atts.get('att8').stored_bytes, 18_000_000);
 });

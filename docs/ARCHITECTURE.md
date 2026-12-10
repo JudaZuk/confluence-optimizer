@@ -53,6 +53,7 @@ The scan is a chain of async events. Each invocation works for up to 12 minutes 
 | comments | site-wide: `GET /wiki/api/v2/footer-comments` and `/inline-comments` with `body-format=storage` (100 per call) | `attachment_refs` for files shown or linked in comments |
 | finalize | SQL only, 200 references at a time | resolved cross-page and comment references, `is_referenced` |
 | dups | SQL only, walks the `dup_key` index in chunks of 2,000 | `dup_count`, `dup_keep` |
+| versions | `GET /wiki/api/v2/attachments/{id}/versions` for up to 3,000 of the largest files with `version_number > 1` not checked in the last 90 days; one `UPDATE … CASE` per 50 files | real `version_number` (count), `api_version`, `stored_bytes`, `versions_checked_at` |
 | cleanup | SQL only | deletes rows not seen in this scan |
 | snapshot | SQL only | KVS `summary`, `health_snapshots` |
 | rules | SQL only | pending `requests` |
@@ -117,3 +118,7 @@ Stored size per attachment is estimated as `file_size × version_number` because
 | Growth: months until limit | 15 | ≤ 3 months (none beyond 24) |
 
 Grades: A ≥ 90, B ≥ 75, C ≥ 60, D ≥ 40, F below.
+
+## Version counts
+
+`attachments.version_number` is the number of versions that exist; `api_version` is Confluence's latest version number. They differ once old versions were deleted (latest 45, one version left). The attachment list only reports the latest number, so a new row starts with `version_number = api_version`. When the real count is known (`versions_checked_at` set by the versions phase, the on-demand check, or version deletion), each scan keeps it and adds only versions uploaded since: `version_number + new api_version − old api_version`. Review-queue items store the latest version number (`expected_version`), which the executor compares with Confluence before acting.

@@ -189,6 +189,11 @@ export const MIGRATIONS = [
   ['v016_att_stored_bytes', 'ALTER TABLE attachments ADD COLUMN IF NOT EXISTS stored_bytes BIGINT NOT NULL DEFAULT 0'],
   ['v017_att_stored_idx', 'CREATE INDEX IF NOT EXISTS idx_att_stored ON attachments (stored_bytes)'],
   ['v018_att_versions_idx', 'CREATE INDEX IF NOT EXISTS idx_att_versions ON attachments (version_number)'],
+  // v0.1.14: version_number now holds the number of versions that exist. The
+  // latest version number from Confluence is kept separately, because numbers
+  // have gaps once old versions are deleted (version 45 can be the only one).
+  ['v019_att_api_version', 'ALTER TABLE attachments ADD COLUMN IF NOT EXISTS api_version INT NULL'],
+  ['v020_att_versions_checked', 'ALTER TABLE attachments ADD COLUMN IF NOT EXISTS versions_checked_at BIGINT NULL'],
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1][0];
@@ -213,7 +218,7 @@ export async function runMigrations() {
 /** Cheap check that the newest columns exist (catches an interrupted setup). */
 export async function schemaLooksComplete() {
   try {
-    await query('SELECT stored_bytes, dup_count, dup_keep, container_status, container_modified_at FROM attachments LIMIT 1');
+    await query('SELECT stored_bytes, dup_count, dup_keep, container_status, container_modified_at, api_version, versions_checked_at FROM attachments LIMIT 1');
     return true;
   } catch {
     return false;

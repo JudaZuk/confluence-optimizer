@@ -31,6 +31,13 @@ export function createFakeDb() {
         t.set(keyOf(name, row), row);
         continue;
       }
+      // Version count kept once checked (VERSION_COUNT_SQL in scan.js).
+      if (name === 'attachments' && 'api_version' in row && query.includes('versions_checked_at IS NULL OR api_version IS NULL')) {
+        const known = existing.versions_checked_at != null && existing.api_version != null;
+        const count = Math.max(1, known ? existing.version_number + row.api_version - existing.api_version : row.version_number);
+        existing.version_number = count;
+        existing.stored_bytes = row.file_size * count;
+      }
       // Like MySQL: on a duplicate key only the listed columns change.
       const updates = [...query.matchAll(/(\w+) = VALUES\(\1\)/g)].map((x) => x[1]);
       for (const c of updates) existing[c] = row[c];
@@ -121,6 +128,30 @@ export function createFakeDb() {
       }
       return { rows: { affectedRows: 1 } };
     }
+    if (q.startsWith('SELECT id, version_number, api_version FROM attachments')) {
+      const limit = Number(/LIMIT (\d+)/.exec(q)[1]);
+      const rows = [...table('attachments').values()]
+        .filter((r) => ['current', 'archived'].includes(r.status) && r.version_number > 1 && (r.versions_checked_at == null || r.versions_checked_at < params[0]))
+        .sort((a, b) => b.stored_bytes - a.stored_bytes)
+        .slice(0, limit);
+      return { rows: rows.map((r) => ({ id: r.id, version_number: r.version_number, api_version: r.api_version ?? null })) };
+    }
+    if (q.startsWith('UPDATE attachments SET version_number = CASE id')) {
+      const n = (params.length - 1) / 7;
+      const pairs = (from) => new Map(Array.from({ length: n }, (_, i) => [params[from + i * 2], params[from + i * 2 + 1]]));
+      const counts = pairs(0);
+      const latest = pairs(2 * n);
+      const now = params[6 * n];
+      for (const id of params.slice(6 * n + 1)) {
+        const r = table('attachments').get(id);
+        if (!r) continue;
+        r.version_number = counts.get(id);
+        r.api_version = latest.get(id);
+        r.stored_bytes = r.file_size * Math.max(1, counts.get(id));
+        r.versions_checked_at = now;
+      }
+      return { rows: { affectedRows: n } };
+    }
     if (q.startsWith('SELECT is_referenced FROM attachments WHERE id = ?')) {
       const r = table('attachments').get(params[0]);
       return { rows: r ? [{ is_referenced: r.is_referenced }] : [] };
@@ -128,12 +159,12 @@ export function createFakeDb() {
     if (q.startsWith('SELECT id, space_id FROM contents WHERE id IN')) {
       return { rows: [...table('contents').values()].filter((r) => params.includes(r.id)).map((r) => ({ id: r.id, space_id: r.space_id })) };
     }
-    if (q.startsWith('SELECT a.id, a.title, a.space_id, a.version_number')) {
+    if (q.startsWith('SELECT a.id, a.title, a.space_id, COALESCE(a.api_version, a.version_number) AS api_version')) {
       // Review queue item resolution (selection by ids).
       return {
         rows: [...table('attachments').values()]
           .filter((r) => params.includes(r.id) && ['current', 'archived'].includes(r.status))
-          .map((r) => ({ ...r, bytes: r.file_size * r.version_number })),
+          .map((r) => ({ ...r, api_version: r.api_version ?? r.version_number, bytes: r.file_size * r.version_number })),
       };
     }
     if (q.startsWith('SELECT * FROM requests WHERE id = ?') || q.startsWith('SELECT status FROM requests WHERE id = ?') ||

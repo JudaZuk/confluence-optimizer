@@ -3,6 +3,7 @@
 // Confluence right before it is changed, and every result is audited.
 
 import * as cf from './confluence.js';
+import { saveVersionCount } from './versions.js';
 import { exec, query, queryOne } from './db/sql.js';
 import { toSqlDate } from './lib/time.js';
 import { audit, auditSafe, AUDIT_EVENTS } from './audit.js';
@@ -89,7 +90,10 @@ async function runItem(req, item, params) {
       // may renumber after a deletion. So: list the versions, delete the oldest
       // existing one, list again, until only the newest `keep` remain.
       let versions = await cf.getAttachmentVersionNumbers(id);
-      if (versions.length <= keep) throw new Skip(`Only ${versions.length} version(s); nothing to prune.`);
+      if (versions.length <= keep) {
+        await saveVersionCount(id, versions); // correct the index, so the file leaves the list
+        throw new Skip(`Only ${versions.length} version${versions.length === 1 ? '' : 's'} left; nothing to delete. The index is corrected.`);
+      }
       let deleted = 0;
       let misses = 0;
       try {
@@ -106,7 +110,7 @@ async function runItem(req, item, params) {
         }
       } finally {
         if (deleted > 0) {
-          await exec('UPDATE attachments SET version_number = ?, stored_bytes = file_size * ? WHERE id = ?', [versions.length, versions.length, id]);
+          await saveVersionCount(id, versions);
           // If interrupted part-way (for example by a rate limit), the item is
           // retried later: expect the current version number so it is not skipped.
           try {

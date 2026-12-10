@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.14 – 2026-12-10
+
+- Fixed: version counts could be far too high (for example "45 versions" for a file with only its current version). Confluence's attachment list only gives the latest version number, which stays high after old versions are deleted. The app now stores the real count separately from the latest version number:
+  - each scan checks the real count of up to 3,000 of the largest files that seem to have several versions (new scan phase "Checking real version counts"), re-checked after 90 days
+  - **Check version counts now** under *Many old versions* checks the 2,000 largest files in the background, without a full scan
+  - checked counts are kept by later scans, which add only versions uploaded since
+  - deleting old versions records the count, and files with too few versions are skipped and corrected (they leave the list)
+- Sizes "including versions", reclaimable estimates and the *Many old versions* list use the corrected counts
+- Database: two new columns (`api_version`, `versions_checked_at`), added automatically
+- No new permissions
+
 ## 0.1.13 – 2026-12-10
 
 - Fixed: the Overview chart "Largest spaces (GB)" showed only numbers and no bars (size and space were swapped). Spaces are now listed by key, largest on top

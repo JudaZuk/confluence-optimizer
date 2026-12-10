@@ -76,6 +76,7 @@ The app itself is free (Apache 2.0). Forge usage is billed to the owner of the D
 | Overview and space figures | almost none (served from a cache) |
 | Clean-up, per file | 3–4 |
 | Full scan of a large site (2,500+ spaces, 150,000+ files) | about 15,000–30,000 (reading comments adds up to 2 per 100 comments) |
+| **Check version counts now** (2,000 largest files) | about 80 (the scan does the same for 3,000 files, about 120) |
 
 A scan is by far the largest cost, which is why the guard stops scans first and keeps the remaining 10% for browsing and clean-ups. On large sites, scan monthly (Settings → *Automatic scan every* = 30 days, the default for new installations).
 
@@ -175,6 +176,7 @@ The app never deletes anything on its own. Every change goes through the review 
 ## Limitations (honest list)
 
 - **Old version sizes are estimates.** The REST API does not report the size of earlier versions, so they are estimated as the same size as the current version.
+- **Version counts are checked, largest files first.** Confluence's attachment list only gives a file's latest version number. Once old versions have been deleted, that number is higher than the versions that exist (a file at version 45 may have only that one left). Each scan therefore checks the real count of up to 3,000 of the largest files that seem to have several versions (one API call each, about 1 database request per 50 files), and keeps that count from then on; counts are re-checked after 90 days. Under *Many old versions*, administrators can also click **Check version counts now** to check the 2,000 largest files at once without a full scan. Smaller, unchecked files may still show too many versions; deleting old versions skips them and corrects the count.
 - **Trash age.** The API does not say when an item was trashed. The trash report groups by *time since last change*; retention rules use *the time this app first saw the item in the trash*, which is conservative (nothing is purged early, even on the first scan).
 - **Who deleted what** is only known for deletions made through this app (audit log).
 - **Reclaimable storage** counts each file once, in the first category that applies: trash, unused, duplicate copy, old versions.

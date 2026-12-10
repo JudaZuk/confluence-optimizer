@@ -10,6 +10,7 @@ const PHASE_LABELS = {
   comments: 'Reading comments for files used there',
   finalize: 'Resolving links between pages',
   dups: 'Looking for duplicate files',
+  versions: 'Checking real version counts of the largest files',
   cleanup: 'Removing deleted items from the index',
   snapshot: 'Calculating the health score',
   rules: 'Applying retention rules',

@@ -12,6 +12,7 @@ import { getHistory, requestSummary } from '../summary.js';
 import { decideRequest, stopRequest } from '../requests.js';
 import { audit, AUDIT_EVENTS } from '../audit.js';
 import { commonHandlers, safe, schemaReady, EXPORT_LIMIT } from './common.js';
+import { getVersionCheckJob, startVersionCheck } from '../versions.js';
 
 const resolver = new Resolver();
 
@@ -45,6 +46,20 @@ const handlers = {
   startScan: async ({ context }) => {
     await adminScope(context);
     return startScan(context.accountId);
+  },
+
+  getVersionCheck: async ({ context }) => {
+    await adminScope(context);
+    return { job: await getVersionCheckJob() };
+  },
+
+  startVersionCheck: async ({ context }) => {
+    await adminScope(context);
+    if (!(await schemaReady())) return { error: 'The app database is still being set up. Try again in a minute.' };
+    if ((await budgetStatus(await getSettings())).blocked) {
+      return { error: 'The monthly usage limit is reached, so no background work is started (see Settings).', budget: true };
+    }
+    return { job: await startVersionCheck({ actor: context.accountId }) };
   },
 
   cancelScan: async ({ context }) => {

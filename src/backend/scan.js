@@ -28,6 +28,11 @@ import { auditSafe, AUDIT_EVENTS } from './audit.js';
 import { takeSnapshot, runSummaryJob } from './summary.js';
 import { budgetStatus } from './usage.js';
 import { applyRetentionRules } from './rules.js';
+import { checkVersionCounts, runVersionCheckJob } from './versions.js';
+
+// Files whose real version count is checked per scan (largest first). Costs one
+// Confluence API call per file and about one database request per 50 files.
+export const VERSION_CHECKS_PER_SCAN = 3000;
 
 const STATE_KEY = 'scan:state';
 const SYNC_CHUNK = 1000;
@@ -115,6 +120,11 @@ export async function scanWorker(event) {
   // The same queue also computes dashboard figures in the background.
   if (event?.body?.summary) {
     await runSummaryJob(event.body.summary);
+    return;
+  }
+  // ...and on-demand checks of real version counts.
+  if (event?.body?.checkVersions) {
+    await runVersionCheckJob(Date.now() + WORK_BUDGET_MS);
     return;
   }
   const scanId = event?.body?.scanId;
@@ -246,6 +256,8 @@ async function step(state, settings) {
       return stepFinalize(state);
     case 'dups':
       return stepDups(state);
+    case 'versions':
+      return stepVersions(state);
     case 'missing': // phase of older versions; continue with its replacement
       return { ...state, phase: 'dups', dupCursor: '' };
     case 'cleanup':
@@ -304,6 +316,7 @@ async function stepAttachments(state) {
       size,
       Number(a.version?.number) || 1,
       size * Math.max(1, Number(a.version?.number) || 1),
+      Number(a.version?.number) || 1,
       a.status || 'current',
       containerId ? String(containerId) : null,
       containerKind,
@@ -319,13 +332,22 @@ async function stepAttachments(state) {
   });
   await upsertMany(
     'attachments',
-    ['id', 'title', 'file_ext', 'type_category', 'media_type', 'file_size', 'version_number', 'stored_bytes', 'status', 'container_id',
+    ['id', 'title', 'file_ext', 'type_category', 'media_type', 'file_size', 'version_number', 'stored_bytes', 'api_version', 'status', 'container_id',
       'container_kind', 'created_at', 'modified_at', 'modified_by', 'webui_link', 'download_link', 'dup_key',
       'trashed_seen_at', 'scan_id'],
     rows,
-    ['title', 'file_ext', 'type_category', 'media_type', 'file_size', 'version_number', 'stored_bytes', 'container_id', 'container_kind',
+    ['title', 'file_ext', 'type_category', 'media_type', 'container_id', 'container_kind',
       'created_at', 'modified_at', 'modified_by', 'webui_link', 'download_link', 'dup_key', 'scan_id'],
     {
+      // Number of versions. Confluence only gives the latest version number,
+      // which overstates the count once old versions were deleted. Once the
+      // real count is known (checked or pruned), keep it and add only the
+      // versions uploaded since. These three read the old values, so they are
+      // listed first and api_version last (MySQL applies them in order).
+      stored_bytes: `VALUES(file_size) * GREATEST(1, ${VERSION_COUNT_SQL})`,
+      version_number: `GREATEST(1, ${VERSION_COUNT_SQL})`,
+      api_version: 'VALUES(api_version)',
+      file_size: 'VALUES(file_size)',
       // Keep the first time we saw an item in the trash; clear it when restored.
       trashed_seen_at: "IF(VALUES(status) = 'trashed', COALESCE(trashed_seen_at, VALUES(trashed_seen_at)), NULL)",
       status: 'VALUES(status)',
@@ -509,6 +531,24 @@ async function syncAttachmentsOfPages(items, space, pass, analysed) {
   );
 }
 
+/**
+ * Checks the real number of versions of the largest files that may have several
+ * (see versions.js), up to VERSION_CHECKS_PER_SCAN per scan.
+ */
+async function stepVersions(state) {
+  const done = state.versionChecks || 0;
+  if (done >= VERSION_CHECKS_PER_SCAN) return { ...state, phase: 'cleanup' };
+  const res = await checkVersionCounts({ limit: Math.min(200, VERSION_CHECKS_PER_SCAN - done), deadline: Date.now() + 60_000 });
+  state.counters.versionChecks = (state.counters.versionChecks || 0) + res.checked;
+  state.counters.versionsCorrected = (state.counters.versionsCorrected || 0) + res.corrected;
+  const next = { ...state, versionChecks: done + res.checked };
+  return res.done || res.checked === 0 ? { ...next, phase: 'cleanup' } : next;
+}
+
+/** Known version count, updated with versions uploaded since it was checked. */
+export const VERSION_COUNT_SQL =
+  'IF(versions_checked_at IS NULL OR api_version IS NULL, VALUES(version_number), version_number + VALUES(api_version) - api_version)';
+
 // ------------------------------------------------------------------ comments
 
 // Comment types read site-wide, in order.
@@ -650,7 +690,7 @@ async function stepDups(state) {
      WHERE dup_key > ? ORDER BY dup_key LIMIT ${DUP_CHUNK}`,
     [state.dupCursor || ''],
   );
-  if (!rows.length) return { ...state, phase: 'cleanup', dupCursor: '' };
+  if (!rows.length) return { ...state, phase: 'versions', dupCursor: '', versionChecks: 0 };
 
   let batch = rows;
   let nextCursor = String(rows[rows.length - 1].dup_key);
