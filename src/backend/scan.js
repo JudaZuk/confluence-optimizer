@@ -28,7 +28,7 @@ import { auditSafe, AUDIT_EVENTS } from './audit.js';
 import { takeSnapshot, runSummaryJob } from './summary.js';
 import { budgetStatus } from './usage.js';
 import { applyRetentionRules } from './rules.js';
-import { checkVersionCounts, runVersionCheckJob, VERSION_CHECKS_PER_SCAN } from './versions.js';
+import { checkVersionCounts, VERSION_CHECKS_PER_SCAN } from './versions.js';
 
 const STATE_KEY = 'scan:state';
 const SYNC_CHUNK = 1000;
@@ -118,11 +118,8 @@ export async function scanWorker(event) {
     await runSummaryJob(event.body.summary);
     return;
   }
-  // ...and on-demand checks of real version counts.
-  if (event?.body?.checkVersions) {
-    await runVersionCheckJob(Date.now() + WORK_BUDGET_MS);
-    return;
-  }
+  // Events of the one-time version check of 0.1.16–0.1.17 (removed): ignore.
+  if (event?.body?.checkVersions) return;
   const scanId = event?.body?.scanId;
   const started = Date.now();
   let state = await getScanState();

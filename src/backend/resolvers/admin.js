@@ -12,7 +12,6 @@ import { getHistory, requestSummary } from '../summary.js';
 import { decideRequest, stopRequest } from '../requests.js';
 import { audit, AUDIT_EVENTS } from '../audit.js';
 import { commonHandlers, safe, schemaReady, EXPORT_LIMIT } from './common.js';
-import { getVersionCheckJob } from '../versions.js';
 
 const resolver = new Resolver();
 
@@ -46,11 +45,6 @@ const handlers = {
   startScan: async ({ context }) => {
     await adminScope(context);
     return startScan(context.accountId);
-  },
-
-  getVersionCheck: async ({ context }) => {
-    await adminScope(context);
-    return { job: await getVersionCheckJob() };
   },
 
   cancelScan: async ({ context }) => {

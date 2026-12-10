@@ -553,20 +553,12 @@ test('real version counts survive later scans, and can be checked on demand', as
   assert.equal(atts.get('att8').api_version, 46);
   assert.equal(atts.get('att8').stored_bytes, 36_000_000);
 
-  // Someone deletes version 45 in Confluence: the on-demand check corrects it.
+  // Someone deletes version 45 in Confluence: the next check corrects it.
+  const { checkVersionCounts } = await import('../src/backend/versions.js');
   site.versions.att8 = [46];
   atts.get('att8').versions_checked_at = null;
-  // Opening the admin page starts the one-time check after the update.
-  forge.kv.delete('versions:initial');
-  forge.kv.delete('versions:job');
-  const status = await call(app.adminResolver, 'getStatus');
-  assert.equal(status.versionCheck?.status, 'running', 'progress shown in the status');
-  await drain('coam-scan', app.scanWorker);
-  const again = await call(app.adminResolver, 'getStatus');
-  assert.equal(again.versionCheck, null, 'runs once; nothing shown when finished');
-  const { job } = await call(app.adminResolver, 'getVersionCheck');
-  assert.equal(job.status, 'done');
-  assert.ok(job.corrected >= 1);
+  const res = await checkVersionCounts({ limit: 100, deadline: Date.now() + 60_000 });
+  assert.ok(res.corrected >= 1);
   assert.equal(atts.get('att8').version_number, 1);
   assert.equal(atts.get('att8').stored_bytes, 18_000_000);
 });
@@ -600,3 +592,4 @@ test('the version check walks the size index in small steps, across files of equ
     }
   }
 });
+

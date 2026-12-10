@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.18 – 2026-12-10
+
+- Removed the one-time background version check of 0.1.16–0.1.17 and its progress line. It only corrected indexes built by older versions; new installations get correct counts from the scan, which checks the real version count of the 3,000 largest files each time
+- No new permissions, no database changes
+
+## 0.1.17 – 2026-12-10
+
+- Fixed: the background version check showed "0 files checked" for a long time. Progress was only saved at the end of each 10-minute work period, and not at all when Confluence's hourly request limit paused the check. Progress is now saved after every batch
+- When Confluence's hourly request limit pauses the check, the status says so and shows when it continues
+- A check that stops reporting for 20 minutes (lost background chain) is restarted automatically when an administrator opens the app, or by the daily job
+- The check logs its result (`forge logs`): rate-limit pauses, failures and the final count
+- No new permissions, no database changes
+
 ## 0.1.16 – 2026-12-10
 
 - The version-count check now runs once by itself after the update (in the background, 3,000 largest files, the same number as each scan), instead of through a button. The "Check version counts now" button and its notice under *Many old versions* are removed; progress is shown next to *Scan now* while the check runs
